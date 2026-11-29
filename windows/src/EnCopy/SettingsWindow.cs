@@ -191,17 +191,44 @@ public sealed class SettingsWindow : Window
         host.Children.Add(CleanupWindow.WrapThemedSheet(null, generalRows, theme, ink, font));
 
         var updateRows = new StackPanel();
-        var versionDetail = Localization.Format("This is version {0}", CurrentVersion);
+        var updater = WindowsUpdater.Shared;
+        var versionDetail = Localization.Format("This is version {0}", WindowsUpdater.CurrentVersion());
         if (AppIdentity.AppName.EndsWith("Dev", StringComparison.Ordinal))
         {
             versionDetail += " · " + Localization.L("The development copy doesn't check for updates");
+            updateRows.Children.Add(BuildSettingRow(Localization.L("Updates"), versionDetail, null, ink, soft, font, isLast: true));
         }
-        updateRows.Children.Add(BuildSettingRow(
-            Localization.L("Updates"),
-            versionDetail,
-            null,
-            ink, soft, font,
-            isLast: true));
+        else
+        {
+            updateRows.Children.Add(BuildSettingRow(Localization.L("Updates"), versionDetail, null, ink, soft, font));
+            updateRows.Children.Add(BuildSettingRow(
+                Localization.L("Automatic updates"),
+                null,
+                BuildToggle(_settings.AutoUpdate, on =>
+                {
+                    _settings.AutoUpdate = on;
+                    _callbacks.SaveAndApplySettings();
+                }),
+                ink, soft, font));
+            string stateText = updater.State switch
+            {
+                UpdateCheckState.Checking => Localization.L("Checking…"),
+                UpdateCheckState.UpToDate => Localization.L("EnCopy is up to date"),
+                UpdateCheckState.Available when updater.Available is { } rel => Localization.Format("Version {0} is available", rel.Version),
+                UpdateCheckState.Installing => Localization.L("Installing update…"),
+                UpdateCheckState.Failed => updater.FailureMessage ?? Localization.L("Couldn't reach GitHub"),
+                _ => ""
+            };
+            var checkBtn = new Button { Content = Localization.L("Check Now"), Padding = new Thickness(10, 4, 10, 4) };
+            checkBtn.Click += async (_, _) => { await updater.CheckAsync(manual: true); Rebuild(); };
+            updateRows.Children.Add(BuildSettingRow(Localization.L("Check for updates"), stateText, checkBtn, ink, soft, font, isLast: updater.Available is null));
+            if (updater.Available is { } release)
+            {
+                var installBtn = new Button { Content = Localization.Format("Update to {0} and restart…", release.Version), Padding = new Thickness(10, 4, 10, 4) };
+                installBtn.Click += async (_, _) => await updater.ConfirmAndInstallAsync();
+                updateRows.Children.Add(BuildSettingRow(Localization.L("New version"), null, installBtn, ink, soft, font, isLast: true));
+            }
+        }
         var updateSheet = CleanupWindow.WrapThemedSheet(null, updateRows, theme, ink, font);
         updateSheet.Margin = new Thickness(0, 14, 0, 0);
         host.Children.Add(updateSheet);

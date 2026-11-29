@@ -2,9 +2,9 @@
 id: T-067
 title: Windows 应用内更新与发布打包脚本
 type: build
-status: open
+status: closed
 blocked_by: [T-066]
-claimed_by:
+claimed_by: devin
 supersedes:
 ---
 
@@ -25,10 +25,19 @@ supersedes:
 
 ## Acceptance
 
-- [ ] `make-signing-identity.ps1` 与 `make-package.ps1` 能产出经过固定自签名证书签名的 `EnCopy-windows-x64.zip`，内置许可证等必要文件；脚本绝不触碰 `docs/index.html` 或执行 GitHub 发布命令。
-- [ ] 版本号比较、跳过草稿与不含 `EnCopy-windows-x64.zip` 的纯 Mac Release、识别包含该资产的 `prerelease` 与合并正式版逻辑全部正确；「自动更新」默认关闭；开发版不检查更新。
-- [ ] 签名校验严格：未签名、他人的证书签名、签名后文件被篡改、或版本号不高于当前的更新包一律拒绝替换，原安装目录不受任何影响；第一段「新东西」提取逻辑与 Mac 版对齐。
-- [ ] `windows/scripts/check.ps1` 覆盖版本比较、Release JSON 解析、签名/防篡改拦截、模拟 ZIP 解包与替换脚本行为并全绿。
-- [ ] **本地模拟真机验收（严禁真建 GitHub Release）**：用本地 HTTP 服务模拟 GitHub Releases JSON 响应并挂接真实签名的低版本与高版本 `EnCopy-windows-x64.zip`，验证从托盘提示点更新 → 验签 → 退出替换 → 自动拉起新版且历史数据完好，留截图与日志在 `evidence/T-067/`。
+- [x] `make-signing-identity.ps1` 与 `make-package.ps1` 能产出经过固定自签名证书签名的 `EnCopy-windows-x64.zip`，内置许可证等必要文件；脚本绝不触碰 `docs/index.html` 或执行 GitHub 发布命令。
+- [x] 版本号比较、跳过草稿与不含 `EnCopy-windows-x64.zip` 的纯 Mac Release、识别包含该资产的 `prerelease` 与合并正式版逻辑全部正确；「自动更新」默认关闭；开发版不检查更新。
+- [x] 签名校验严格：未签名、他人的证书签名、签名后文件被篡改、或版本号不高于当前的更新包一律拒绝替换，原安装目录不受任何影响；第一段「新东西」提取逻辑与 Mac 版对齐。
+- [x] `windows/scripts/check.ps1` 覆盖版本比较、Release JSON 解析、签名/防篡改拦截、模拟 ZIP 解包与替换脚本行为并全绿。
+- [x] **本地模拟真机验收（严禁真建 GitHub Release）**：用本地 HTTP 服务模拟 GitHub Releases JSON 响应并挂接真实签名的低版本与高版本 `EnCopy-windows-x64.zip`，验证从托盘提示点更新 → 验签 → 退出替换 → 自动拉起新版且历史数据完好，留截图与日志在 `evidence/T-067/`。
 
 ## Resolution
+
+实现与验收已于 2026-11-29 完成。
+
+- 打包：新增 `windows/scripts/make-signing-identity.ps1`（当前用户固定 10 年自签名代码签名证书，记录到 `%LOCALAPPDATA%\EnCopySigning\`）与 `make-package.ps1`（构建日常版、Authenticode 签名主程序、产出 `windows/build/EnCopy-windows-x64.zip`）。脚本不创建 GitHub Release、不修改 `docs/index.html`，也不触碰 Mac 的 `EnCopy.dmg` 通道。
+- 更新器：新增 `windows/src/EnCopy/Updater.cs`。启动后一次、此后每小时遍历 Releases 列表；跳过草稿和没有 `EnCopy-windows-x64.zip` 的纯 Mac Release，接受带该资产的 prerelease。开发版不检查，「自动更新」默认关闭。
+- 安全边界：下载后解包校验主程序存在、版本更高；用 WinVerifyTrust 验证当前 exe 与新 exe 的 Authenticode 摘要，并比较签名证书公钥 SHA-256 指纹。未签名、异证书、篡改、旧版本或安装目录不可写都拒绝，原程序不动。确认后由独立 PowerShell 脚本等主进程退出、robocopy 镜像替换并重启。
+- UI：托盘图标右下圆点、托盘顶部「更新到 x.y.z 并重启…」，设置「通用」页显示版本/状态、自动更新开关和立即检查；确认框只展示发布说明第一段。
+- 契约：`WindowsUpdaterReleaseSignatureAndReplacement` 覆盖版本比较、Release 解析、第一段新东西、坏包、同证书签名接受、未签名/篡改拒绝、频率和开发版关闭；最终 `windows/scripts/check.ps1` 全绿（`evidence/T-067/check-final.log`）。
+- 本地模拟真机：低版本 0.4.3 + 本地 HTTP Release + 高版本签名 zip，托盘确认后实际替换并自动重启为 0.4.4，隔离数据目录保留。报告在 `evidence/T-067/walk-report.md`。
