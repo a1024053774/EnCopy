@@ -10,18 +10,20 @@ public enum LineTheme
     Skeuo,
     Minimal,
     Neon,
-    Washi
+    Washi,
+    Christmas
 }
 
 /// <summary>
-/// 六套晾衣绳与设置纸张主题色板（对齐 Mac 版 Theme.swift，T-060）：
-/// 纸（Paper）、像素（Pixel）、拟物（Skeuo）、极简（Minimal）、霓虹（Neon）、手账（Washi）。
+/// 七套晾衣绳与设置纸张主题色板（对齐 Mac 版 Theme.swift，T-060 / T-072）：
+/// 纸（Paper）、像素（Pixel）、拟物（Skeuo）、极简（Minimal）、霓虹（Neon）、手账（Washi）、圣诞季（Christmas）。
 /// </summary>
 public static class ThemePalette
 {
     private static readonly FontFamily MonoFont = new("Consolas, Cascadia Mono, Microsoft YaHei UI");
     private static readonly FontFamily SerifFont = new("Georgia, SimSun, Microsoft YaHei UI");
     private static readonly FontFamily SansFont = new("Segoe UI, Microsoft YaHei UI");
+    private static readonly FontFamily RoundedFont = new("Segoe UI Rounded, Segoe UI, Microsoft YaHei UI");
 
     private static bool? _darkOverride;
 
@@ -55,8 +57,11 @@ public static class ThemePalette
         LineTheme.Minimal => Localization.L("Minimal"),
         LineTheme.Neon => Localization.L("Neon"),
         LineTheme.Washi => Localization.L("Journal"),
+        LineTheme.Christmas => Localization.L("Christmas"),
         _ => Localization.L("Paper")
     };
+
+    public static bool IsSeasonal(LineTheme theme) => theme == LineTheme.Christmas;
 
     // 固定 6 色种类标签（所有主题通用）
     public static Color TagColor(ItemKind kind) => kind switch
@@ -87,6 +92,8 @@ public static class ThemePalette
     public static readonly Color KraftSoft = Color.FromRgb(0x5C, 0x4A, 0x33);
     public static readonly Color MarkdownLinkInk = Color.FromRgb(0x99, 0x5C, 0x14);
     public static readonly Color PickedAmber = Color.FromRgb(0xD3, 0x8A, 0x22);
+    public static readonly Color ChristmasRed = Color.FromRgb(0xC7, 0x17, 0x24);
+    public static readonly Color ChristmasGreen = Color.FromRgb(0x14, 0x6B, 0x38);
 
     public static Color CardFill(LineTheme theme, PaperKind paper) => theme switch
     {
@@ -119,6 +126,13 @@ public static class ThemePalette
             PaperKind.Tractor => Color.FromRgb(0xEB, 0xF0, 0xF5),
             _ => Color.FromRgb(0xFA, 0xF5, 0xE6)
         },
+        LineTheme.Christmas => paper switch
+        {
+            PaperKind.Tag => Color.FromRgb(0xFC, 0xEB, 0xE6),
+            PaperKind.Tractor => Color.FromRgb(0xEB, 0xF5, 0xEB),
+            PaperKind.Folder => Color.FromRgb(0xFC, 0xF0, 0xCC),
+            _ => Color.FromRgb(0xFE, 0xF9, 0xED)
+        },
         _ => ReceiptFill
     };
 
@@ -146,6 +160,7 @@ public static class ThemePalette
         LineTheme.Minimal => 10.0,
         LineTheme.Neon => 8.0,
         LineTheme.Washi => 3.5,
+        LineTheme.Christmas => 6.0,
         _ => 2.0
     };
 
@@ -165,6 +180,7 @@ public static class ThemePalette
         LineTheme.Minimal => Color.FromRgb(0x25, 0x72, 0xEB),
         LineTheme.Neon => Color.FromRgb(0xFF, 0x4D, 0xCC),
         LineTheme.Washi => Color.FromRgb(0xED, 0x73, 0x66),
+        LineTheme.Christmas => ChristmasRed,
         _ => PickedAmber
     };
 
@@ -176,6 +192,10 @@ public static class ThemePalette
         {
             return MonoFont;
         }
+        if (theme == LineTheme.Christmas)
+        {
+            return RoundedFont;
+        }
         return theme is LineTheme.Skeuo or LineTheme.Washi ? SerifFont : SansFont;
     }
 
@@ -186,6 +206,7 @@ public static class ThemePalette
         LineTheme.Minimal => Color.FromRgb(0xF2, 0xF2, 0xF4),
         LineTheme.Neon => Color.FromRgb(0x0A, 0x0A, 0x17),
         LineTheme.Washi => Color.FromRgb(0xF5, 0xED, 0xDB),
+        LineTheme.Christmas => Color.FromRgb(0x0E, 0x40, 0x26),
         _ => Color.FromRgb(0xE6, 0xD9, 0xC2)
     };
 

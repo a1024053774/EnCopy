@@ -60,7 +60,8 @@ public static class Program
             ("ShortcutRecorderAndPersistence", TestShortcutRecorderAndPersistence),
             ("LinePanelRenderAndClickThrough", () => TestLinePanelRenderAndClickThrough(previewDir)),
             ("MotionSpringsAndReducedMotion", TestMotionSpringsAndReducedMotion),
-            ("SixThemesAndTrayIcon", () => TestSixThemesAndTrayIcon(previewDir)),
+            ("SevenThemesAndTrayIcon", () => TestSevenThemesAndTrayIcon(previewDir)),
+            ("ChristmasThemeSeasonalAndFairyLights", () => TestChristmasThemeSeasonalAndFairyLights(previewDir)),
             ("TopEdgeHoverAndFullScreenAvoidance", TestTopEdgeHoverAndFullScreenAvoidance),
             ("HeldZoomDragAndTakeDownNeighbours", TestHeldZoomDragAndTakeDownNeighbours),
             ("FilesImagesAppRulesAndRetentionContract", () => TestFilesImagesAppRulesAndRetentionContract(previewDir)),
@@ -1294,7 +1295,111 @@ public static class Program
         }
     }
 
-    private static void TestSixThemesAndTrayIcon(string? previewDir)
+    private static void TestChristmasThemeSeasonalAndFairyLights(string? previewDir)
+    {
+        var themes = Enum.GetValues<LineTheme>();
+        Check(themes.Length == 7, $"Christmas makes seven selectable themes (got {themes.Length})");
+        Check(themes.Contains(LineTheme.Christmas), "Christmas is one of the selectable themes");
+
+        var titles = themes.Select(ThemePalette.ThemeTitle).ToArray();
+        Check(titles.All(t => !string.IsNullOrWhiteSpace(t)) && titles.Distinct().Count() == themes.Length,
+            $"Every theme has a distinct non-empty title (got {string.Join('|', titles)})");
+        Check(ThemePalette.ThemeTitle(LineTheme.Christmas) == Localization.L("Christmas"),
+            "Christmas uses the localized Christmas title");
+        Check(ThemePalette.IsSeasonal(LineTheme.Christmas), "Christmas is marked seasonal");
+        Check(themes.Where(t => t != LineTheme.Christmas).All(t => !ThemePalette.IsSeasonal(t)),
+            "Only Christmas is marked seasonal");
+
+        var settings = new AppSettings();
+        settings.SetActiveTheme(LineTheme.Christmas);
+        Check(settings.Theme == "christmas" && settings.GetActiveTheme() == LineTheme.Christmas,
+            $"Christmas persists as 'christmas' independent of the calendar (stored '{settings.Theme}')");
+
+        Check(ThemePalette.CardFill(LineTheme.Christmas, PaperKind.Receipt) == Color.FromRgb(0xFE, 0xF9, 0xED),
+            "Christmas card paper is the Mac greeting-card cream");
+        Check(ThemePalette.PickedColor(LineTheme.Christmas) == Color.FromRgb(0xC7, 0x17, 0x24),
+            "Christmas picked edge is the Mac Christmas red");
+        Check(ThemePalette.SettingsBackdropColor(LineTheme.Christmas) == Color.FromRgb(0x0E, 0x40, 0x26),
+            "Christmas settings backdrop is the deep green of the Mac settings gradient");
+        Check(Math.Abs(ThemePalette.CardCorner(LineTheme.Christmas) - 6.0) < 0.01,
+            "Christmas cards use the Mac greeting-card corner radius");
+
+        Check(FairyLights.PhaseForTick(reduced: false, tick: 8) is not null,
+            "Fairy lights animate in normal motion mode");
+        Check(FairyLights.PhaseForTick(reduced: true, tick: 8) is null,
+            "Fairy lights have no animated phase when Windows animation effects are off");
+
+        using var history = new History();
+        var line = new Line(history);
+        Directory.CreateDirectory(DataFolder.NotesFolder);
+        var notePath = Path.Combine(DataFolder.NotesFolder, "Christmas note.txt");
+        File.WriteAllText(notePath, "圣诞季贺卡\n彩灯和拐杖糖", new UTF8Encoding(false));
+        history.Record(notePath, "圣诞季贺卡\n彩灯和拐杖糖", DateTime.UtcNow, "Notepad");
+        line.ReloadFromHistory();
+        line.Theme = LineTheme.Christmas;
+
+        var panel = new LinePanel(line, (_, _, _) => true, _ => true, () => { }, () => { });
+        try
+        {
+            panel.RenderOffscreen(1280, 344);
+            var root = (FrameworkElement)panel.Content;
+            var canvas = (Canvas)root.FindName("LineCanvas")!;
+            var bulbs = PaperCardView.FairyLightStatesForTest(canvas);
+            Check(bulbs.Count >= 4, $"Christmas rope has a visible string of fairy bulbs (got {bulbs.Count})");
+
+            PaperCardView.ApplyFairyLightsPhase(canvas, 0);
+            var phase0 = PaperCardView.FairyLightStatesForTest(canvas);
+            PaperCardView.ApplyFairyLightsPhase(canvas, 1);
+            var phase1 = PaperCardView.FairyLightStatesForTest(canvas);
+            Check(!phase0.Select(b => b.BulbOpacity).SequenceEqual(phase1.Select(b => b.BulbOpacity)),
+                "Fairy bulbs dim in turn from one animation phase to the next");
+            Check(phase0.Any(b => b.BulbOpacity < 0.7) && phase0.Any(b => b.BulbOpacity >= 0.99),
+                "Each animated phase mixes dimmed and lit bulbs");
+
+            PaperCardView.ApplyFairyLightsPhase(canvas, null);
+            var still = PaperCardView.FairyLightStatesForTest(canvas);
+            Check(still.All(b => b.BulbOpacity >= 0.99 && b.GlowOpacity > 0.2),
+                "Reduced-motion fairy bulbs stay fully lit with their glow");
+
+            if (!string.IsNullOrWhiteSpace(previewDir))
+            {
+                SaveVisualPng(panel, 1280, 344, Path.Combine(previewDir, "00-offscreen-christmas-line.png"));
+            }
+        }
+        finally
+        {
+            panel.Close();
+        }
+
+        var settingsWin = new SettingsWindow(
+            settings,
+            line,
+            new SettingsCallbacks(
+                SaveAndApplySettings: () => { },
+                ChangeShortcut: after => after(),
+                OpenCleanup: () => { },
+                OpenScreenshotsFolder: () => { },
+                OpenDataFolder: () => { }));
+        try
+        {
+            settingsWin.SelectTab(1);
+            settingsWin.RenderOffscreen(610, 640);
+            Check(VisualContainsText(settingsWin, Localization.L("Christmas")),
+                "Appearance tab shows the Christmas theme card");
+            Check(CountVisualText(settingsWin, Localization.L("Seasonal")) == 1,
+                $"Exactly one seasonal ribbon appears, on the Christmas card (got {CountVisualText(settingsWin, Localization.L("Seasonal"))})");
+            if (!string.IsNullOrWhiteSpace(previewDir))
+            {
+                SaveVisualPng(settingsWin, 610, 640, Path.Combine(previewDir, "00-offscreen-settings-christmas.png"));
+            }
+        }
+        finally
+        {
+            settingsWin.Close();
+        }
+    }
+
+    private static void TestSevenThemesAndTrayIcon(string? previewDir)
     {
         using var history = new History();
         var line = new Line(history);
@@ -2726,6 +2831,28 @@ public static class Program
             yield return dep;
             foreach (var nested in FindVisualDescendants(dep)) yield return nested;
         }
+    }
+
+    private static int CountVisualText(DependencyObject root, string substring)
+    {
+        int count = root is TextBlock tb && tb.Text is not null && tb.Text.Contains(substring, StringComparison.Ordinal) ? 1 : 0;
+        int children = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < children; i++)
+        {
+            count += CountVisualText(VisualTreeHelper.GetChild(root, i), substring);
+        }
+        if (children == 0)
+        {
+            if (root is ContentControl cc && cc.Content is DependencyObject contentObj)
+            {
+                count += CountVisualText(contentObj, substring);
+            }
+            if (root is Decorator dec && dec.Child is DependencyObject decChild)
+            {
+                count += CountVisualText(decChild, substring);
+            }
+        }
+        return count;
     }
 
     private static bool VisualContainsText(DependencyObject root, string substring)

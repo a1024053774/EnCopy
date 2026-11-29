@@ -202,7 +202,9 @@ public partial class LinePanel : Window
     private readonly DispatcherTimer _breezeTimer;
     private readonly DispatcherTimer _peekTimer;
     private readonly DispatcherTimer _hoverZoomPollTimer;
+    private readonly DispatcherTimer _fairyLightsTimer;
     private readonly CardClickCoordinator _clickCoordinator;
+    private long _fairyLightsTick;
 
     private IntPtr _previousForegroundHwnd;
     private DisplayMonitor _activeMonitor;
@@ -365,6 +367,13 @@ public partial class LinePanel : Window
             _zoomController.Update(_hoveredCard, _activeMonitor, ThemePalette.IsDarkMode(), _line.Theme, PanelContentBottomDip);
         };
 
+        _fairyLightsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(FairyLights.IntervalMilliseconds) };
+        _fairyLightsTimer.Tick += (_, _) =>
+        {
+            _fairyLightsTick++;
+            UpdateFairyLights();
+        };
+
         _line.PropertyChanged += (_, e) =>
         {
             if (string.Equals(e.PropertyName, nameof(Line.BasketOpen), StringComparison.Ordinal) && _line.BasketOpen && IsVisible)
@@ -401,6 +410,7 @@ public partial class LinePanel : Window
             _breezeTimer.Stop();
             _peekTimer.Stop();
             _hoverZoomPollTimer.Stop();
+            _fairyLightsTimer.Stop();
             _zoomController.Dispose();
             _motion.Dispose();
         };
@@ -784,6 +794,24 @@ public partial class LinePanel : Window
         PaperCardView.ApplyMotionTransforms(LineCanvas, stripWidth, _motion);
     }
 
+    private void UpdateFairyLights()
+    {
+        bool animate = IsVisible && _line.Theme == LineTheme.Christmas && !Motion.IsReduced;
+        if (animate && !_fairyLightsTimer.IsEnabled)
+        {
+            _fairyLightsTimer.Start();
+        }
+        else if (!animate && _fairyLightsTimer.IsEnabled)
+        {
+            _fairyLightsTimer.Stop();
+        }
+
+        int? phase = _line.Theme == LineTheme.Christmas
+            ? FairyLights.PhaseForTick(Motion.IsReduced, _fairyLightsTick)
+            : null;
+        PaperCardView.ApplyFairyLightsPhase(LineCanvas, phase);
+    }
+
     private void BuildRopeCanvasOnly(double? overrideCanvasWidth = null)
     {
         bool isDark = ThemePalette.IsDarkMode();
@@ -856,6 +884,7 @@ public partial class LinePanel : Window
         UpdateConflictNotice(isDark);
         BuildRopeCanvasOnly(overrideCanvasWidth);
         RenderBasketSection(isDark);
+        UpdateFairyLights();
     }
 
     private void StartCardDragOut(Note note, UIElement cardVisual)
