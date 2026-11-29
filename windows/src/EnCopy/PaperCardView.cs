@@ -1667,9 +1667,11 @@ public static class PaperCardView
             HorizontalAlignment = HorizontalAlignment.Center
         };
 
-        var iconTarget = note.FileTargets.FirstOrDefault() ?? note.FilePath;
+        var iconTarget = FileList.IsManifestPath(note.FilePath)
+            ? FileList.Summarize(note.FilePath).IconTargetPath ?? note.FilePath
+            : note.FileTargets.FirstOrDefault() ?? note.FilePath;
         var fileIcon = SourceApp.GetFileIcon(iconTarget, large: true);
-        if (fileIcon is not null && note.FileTargets.Count <= 1)
+        if (fileIcon is not null)
         {
             centerStack.Children.Add(new Image
             {
@@ -1714,7 +1716,7 @@ public static class PaperCardView
             MaxHeight = 28,
             TextTrimming = TextTrimming.CharacterEllipsis
         });
-        var bodyLine = note.IsMovedAway ? Localization.L("Moved away") : note.Body;
+        var bodyLine = note.Body;
         if (!string.IsNullOrEmpty(bodyLine))
         {
             centerStack.Children.Add(new TextBlock

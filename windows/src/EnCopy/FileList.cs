@@ -164,12 +164,15 @@ public static class FileList
             var title = Path.GetFileName(trimmed);
             if (string.IsNullOrEmpty(title)) title = single;
             var parentDir = Path.GetDirectoryName(trimmed) ?? string.Empty;
-            return new FileCardSummary(title, parentDir, single, all, present, movedAway);
+            var parentName = Path.GetFileName(parentDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            var iconTarget = File.Exists(single) || Directory.Exists(single) ? single : null;
+            return new FileCardSummary(title, parentName, iconTarget, all, present, movedAway);
         }
 
         var countTitle = Localization.Format("{0} files", effective.Count);
         var sampleNames = string.Join(", ", effective.Take(3).Select(NameOf));
-        return new FileCardSummary(countTitle, sampleNames, effective[0], all, present, movedAway);
+        var multiIconTarget = effective.FirstOrDefault(p => File.Exists(p) || Directory.Exists(p));
+        return new FileCardSummary(countTitle, sampleNames, multiIconTarget, all, present, movedAway);
     }
 
     public static string NameOf(string path)
