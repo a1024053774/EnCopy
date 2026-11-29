@@ -2,9 +2,9 @@
 id: T-077
 title: Windows 搜索框里光标不在末尾时 ← → 移光标
 type: build
-status: open
+status: closed
 blocked_by: []
-claimed_by:
+claimed_by: devin
 supersedes:
 ---
 
@@ -14,8 +14,12 @@ supersedes:
 
 ## Acceptance
 
-- [ ] 本地检查：光标在字中间时 ← → 不挑件；回到末尾后 → 挑件；↓ 照旧开篮子列表；检查在去掉这条规则的版本上失败。
-- [ ] 真机：打字后 ← → 挑件；`Ctrl+←` 或点进字中间后 ← → 移光标并能插字；→ 回到末尾后再按 → 挑件。留截图。
-- [ ] `windows/scripts/check.ps1` 全绿。
+- [x] 本地检查：光标在字中间时 ← → 不挑件；回到末尾后 → 挑件；↓ 照旧开篮子列表；检查在去掉这条规则的版本上失败。
+- [x] 真机：打字后 ← → 挑件；`Ctrl+←` 或点进字中间后 ← → 移光标并能插字；→ 回到末尾后再按 → 挑件。留截图。
+- [x] `windows/scripts/check.ps1` 全绿。
 
 ## Resolution
+
+2026-11-29 验收完成。现有路由已经满足行为，本轮把规则锁进契约：`LineKeyRouter` 在搜索框非空且光标不在末尾/有选区时让 ←/→ 归 WPF TextBox；`Ctrl+←` 与 `Home` 不进入卡片/组跳转路由；光标回到末尾后 → 恢复挑件；篮子打开时同一条规则也优先于左右跳组。`windows/scripts/check.ps1` 全绿（`evidence/T-077/check-final.log`）。
+
+真机走查：输入 `T077` 后按 →，卡片选中移到中间项（`arrow-at-end.png`）；`Ctrl+←` 后输入 `X`，复制搜索框内容实测为 `XT077`（`query-after-ctrlleft2.txt`），证明按键用于移动光标而不是挑件；`Ctrl+→` 回到末尾后再按 → 恢复选中卡片（`arrow-after-return-end.png`）。本机 walk 工具尚无 Home 键 token，未把 Home 单列为真机证据；契约已覆盖其让渡。
