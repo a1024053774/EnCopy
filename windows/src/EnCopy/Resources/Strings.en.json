@@ -180,5 +180,8 @@
   "Crop": "Crop",
   "Undo": "Undo",
   "Redo": "Redo",
-  "Done and Save": "Done and Save"
+  "Done and Save": "Done and Save",
+  "Trim": "Trim",
+  "Start": "Start",
+  "End": "End"
 }

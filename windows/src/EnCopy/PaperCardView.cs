@@ -1455,7 +1455,9 @@ public static class PaperCardView
             ClipToBounds = true
         };
 
-        var thumb = note.Kind == ItemKind.Image ? TryLoadThumbnail(note.FilePath) : null;
+        var thumb = note.Kind == ItemKind.Image
+            ? TryLoadThumbnail(note.FilePath)
+            : note.Kind == ItemKind.Video ? VideoThumbnailCache.Get(note.FilePath) : null;
         if (thumb is not null)
         {
             well.Child = new Image
@@ -1504,6 +1506,28 @@ public static class PaperCardView
         }
 
         wellGrid.Children.Add(well);
+        if (note.Kind == ItemKind.Video)
+        {
+            var playBadge = new Border
+            {
+                Width = 28,
+                Height = 28,
+                CornerRadius = new CornerRadius(14),
+                Background = ThemePalette.Brush(Color.FromArgb(0xCC, 0x20, 0x22, 0x28)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false,
+                Child = new TextBlock
+                {
+                    Text = "▶",
+                    FontSize = 12,
+                    Foreground = Brushes.White,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            wellGrid.Children.Add(playBadge);
+        }
         if (isImageTextMatch)
         {
             var ocrBadge = BuildImageTextBadge(margin: new Thickness(0, 4, 4, 0), fontSize: 8.5);
@@ -2199,7 +2223,9 @@ public static class PaperCardView
     {
         if (note.Paper == PaperKind.Polaroid)
         {
-            var thumb = note.Kind == ItemKind.Image ? TryLoadThumbnail(note.FilePath) : null;
+            var thumb = note.Kind == ItemKind.Image
+            ? TryLoadThumbnail(note.FilePath)
+            : note.Kind == ItemKind.Video ? VideoThumbnailCache.Get(note.FilePath) : null;
             return new Border
             {
                 Width = 40,

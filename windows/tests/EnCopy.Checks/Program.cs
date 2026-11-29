@@ -67,6 +67,7 @@ public static class Program
             ("WindowsOcrAndImageTextBadge", () => TestWindowsOcrAndImageTextBadge(previewDir)),
             ("ScreenshotsWatchedFoldersLoginAndWindowTraits", () => TestScreenshotsWatchedFoldersLoginAndWindowTraits(previewDir)),
             ("MarkupBoundaryRenderWritebackAndReindex", TestMarkupBoundaryRenderWritebackAndReindex),
+            ("VideoTrimBoundaryExportAndHiddenTemp", TestVideoTrimBoundaryExportAndHiddenTemp),
             ("InstallScriptIsolated", TestInstallScriptIsolated),
         };
 
@@ -2134,6 +2135,47 @@ public static class Program
         }
     }
 
+    private static void TestVideoTrimBoundaryExportAndHiddenTemp()
+    {
+        Directory.CreateDirectory(DataFolder.ScreenshotsFolder);
+
+        // 1. 写回边界：EnCopy 私有录屏与系统 Captures 录屏可裁剪；普通外部视频只读快速查看
+        var privateVideo = Path.Combine(DataFolder.ScreenshotsFolder, "trim-contract-source.mp4");
+        var capturesVideo = Path.Combine(ScreenshotFolders.GetSystemCapturesFolder(), "contract-capture.mp4");
+        var externalVideo = Path.Combine(Path.GetTempPath(), "external-trim-contract.mp4");
+        Check(MarkupEditBoundary.ActionForPath(privateVideo) == MarkupEditAction.Trim,
+            "Private EnCopy MP4 must be trim-editable");
+        Check(MarkupEditBoundary.ActionForPath(capturesVideo) == MarkupEditAction.Trim,
+            "System Captures MP4 must be trim-editable");
+        Check(MarkupEditBoundary.ActionForPath(externalVideo) == MarkupEditAction.QuickLook,
+            "External ordinary MP4 must stay read-only QuickLook");
+
+        // 2. 裁剪范围契约：首尾保留区间必须有最小长度，且不允许颠倒
+        Check(VideoTrimPlan.TryCreate(TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3), out var plan),
+            "1s..3s inside a 4s video must be a valid trim plan");
+        Check(plan.Start == TimeSpan.FromSeconds(1) && plan.End == TimeSpan.FromSeconds(3),
+            "Trim plan preserves exact start/end");
+        Check(!VideoTrimPlan.TryCreate(TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(1), out _),
+            "Inverted trim range must be rejected");
+        Check(!VideoTrimPlan.TryCreate(TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1.05), out _),
+            "Too-short trim range must be rejected");
+
+        // 3. 真实 WinRT 端到端：先生成 4 秒纯色 MP4，再裁成 1s..3s，时长独立探测约 2 秒
+        VideoTrimExporter.CreateSolidColorVideoAsync(privateVideo, TimeSpan.FromSeconds(4)).GetAwaiter().GetResult();
+        Check(File.Exists(privateVideo) && new FileInfo(privateVideo).Length > 1000,
+            "Solid-color MP4 fixture must be created");
+        var beforeDuration = ReadMp4Duration(privateVideo);
+        Check(beforeDuration > TimeSpan.FromSeconds(3.5) && beforeDuration < TimeSpan.FromSeconds(4.5),
+            $"Fixture duration must be about 4s, got {beforeDuration}");
+
+        VideoTrimExporter.TrimInPlaceAsync(privateVideo, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+        var afterDuration = ReadMp4Duration(privateVideo);
+        Check(afterDuration > TimeSpan.FromSeconds(1.65) && afterDuration < TimeSpan.FromSeconds(2.35),
+            $"Trimmed duration must be about 2s, got {afterDuration}");
+        Check(!Directory.GetFiles(DataFolder.ScreenshotsFolder, ".trimming-*").Any(),
+            "Hidden trimming temp files must not remain after atomic replacement");
+    }
+
     private static void TestScreenshotsWatchedFoldersLoginAndWindowTraits(string? previewDir)
     {
         Localization.SetLanguageOverride("zh-Hans");
@@ -2732,6 +2774,35 @@ public static class Program
         var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(root);
         return bitmap;
+    }
+
+    private static TimeSpan ReadMp4Duration(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var needle = "mvhd"u8.ToArray();
+        for (int i = 0; i <= bytes.Length - needle.Length - 24; i++)
+        {
+            if (bytes[i] != needle[0] || bytes[i + 1] != needle[1] || bytes[i + 2] != needle[2] || bytes[i + 3] != needle[3]) continue;
+            int version = bytes[i + 4];
+            if (version == 0)
+            {
+                uint timescale = ReadBE32(bytes, i + 16);
+                uint duration = ReadBE32(bytes, i + 20);
+                if (timescale > 0) return TimeSpan.FromSeconds(duration / (double)timescale);
+            }
+            else if (version == 1)
+            {
+                uint timescale = ReadBE32(bytes, i + 24);
+                ulong duration = ReadBE64(bytes, i + 28);
+                if (timescale > 0) return TimeSpan.FromSeconds(duration / (double)timescale);
+            }
+        }
+        throw new InvalidOperationException("No readable mvhd duration in MP4 fixture");
+
+        static uint ReadBE32(byte[] b, int at) =>
+            ((uint)b[at] << 24) | ((uint)b[at + 1] << 16) | ((uint)b[at + 2] << 8) | b[at + 3];
+        static ulong ReadBE64(byte[] b, int at) =>
+            ((ulong)ReadBE32(b, at) << 32) | ReadBE32(b, at + 4);
     }
 
     private static BitmapSource CreateSolidBitmap(int width, int height, byte a, byte r, byte g, byte b)

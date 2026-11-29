@@ -180,5 +180,8 @@
   "Crop": "裁剪",
   "Undo": "撤销",
   "Redo": "重做",
-  "Done and Save": "完成并保存"
+  "Done and Save": "完成并保存",
+  "Trim": "裁剪",
+  "Start": "开始",
+  "End": "结束"
 }

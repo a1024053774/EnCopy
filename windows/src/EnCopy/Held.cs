@@ -415,6 +415,17 @@ internal sealed class HeldWindow : Window
             };
             menu.Items.Add(markupItem);
         }
+        if (MarkupEditBoundary.ActionForPath(note.FilePath) == MarkupEditAction.Trim)
+        {
+            var trimItem = new MenuItem { Header = Localization.L("Trim") };
+            trimItem.Click += (_, _) =>
+            {
+                var editor = new TrimWindow(note.FilePath);
+                editor.ShowDialog();
+                if (editor.Saved) _onMarkupSaved?.Invoke(Path.GetFullPath(note.FilePath));
+            };
+            menu.Items.Add(trimItem);
+        }
         var sizeItem = new MenuItem { Header = Localization.L("Actual Size") };
         sizeItem.Click += (_, _) => ResetActualSize();
         menu.Items.Add(hangItem);

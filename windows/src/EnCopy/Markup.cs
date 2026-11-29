@@ -33,13 +33,21 @@ public static class MarkupEditBoundary
         return string.Equals(parent, desktop, StringComparison.OrdinalIgnoreCase);
     }
 
+    public static bool IsInSystemCaptures(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        var root = Path.GetFullPath(ScreenshotFolders.GetSystemCapturesFolder()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase);
+    }
+
     public static MarkupEditAction ActionForPath(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return MarkupEditAction.QuickLook;
         var ext = Path.GetExtension(path);
         if (ext.Equals(".txt", StringComparison.OrdinalIgnoreCase) || ext.Equals(".md", StringComparison.OrdinalIgnoreCase) || ext.Equals(".rtf", StringComparison.OrdinalIgnoreCase)) return MarkupEditAction.Open;
+        bool videoWritable = IsPrivateScreenshot(path) || IsInSystemCaptures(path);
+        if (VideoExtensions.Contains(ext)) return videoWritable ? MarkupEditAction.Trim : MarkupEditAction.QuickLook;
         if (!IsPrivateScreenshot(path) && !IsOnDesktop(path)) return MarkupEditAction.QuickLook;
-        if (VideoExtensions.Contains(ext)) return MarkupEditAction.Trim;
         return IsSupportedImage(path) ? MarkupEditAction.Markup : MarkupEditAction.QuickLook;
     }
 }
