@@ -33,7 +33,10 @@ public partial class App : Application
     private SettingsWindow? _settingsWindow;
     private CleanupWindow? _cleanupWindow;
     private OnboardingWindow? _onboardingWindow;
+    private WhatsNewWindow? _whatsNewWindow;
+    private WhatsNew.Entry? _pendingWhatsNew;
     private bool _onboardingPending;
+    private bool _whatsNewQueued;
     private DispatcherTimer? _topHoverTimer;
     private DispatcherTimer? _expiryTimer;
     private readonly TopEdgeHoverTracker _hoverTracker = new();
@@ -66,6 +69,8 @@ public partial class App : Application
 
         _settingsStore = new SettingsStore();
         _settings = _settingsStore.Load();
+        _pendingWhatsNew = WhatsNew.OnLaunch(WindowsUpdater.CurrentVersion(), _settings);
+        _settingsStore.Save(_settings);
         ScreenPlacement.SetLineSize(_settings.NormalizedLineSize);
         _onboardingPending = !_settings.RecordingExplained && !IsInChecksRunner();
         _history = new History();
@@ -238,6 +243,7 @@ public partial class App : Application
             };
             welcomeTimer.Start();
         }
+        QueueWhatsNewWhenReady();
     }
 
     private void HandleNewCopiedItem(string path)
@@ -468,6 +474,43 @@ public partial class App : Application
         _cleanupWindow.Activate();
     }
 
+    private void QueueWhatsNewWhenReady()
+    {
+        if (_pendingWhatsNew is null || _onboardingPending || _whatsNewQueued) return;
+        _whatsNewQueued = true;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            ShowPendingWhatsNew();
+        };
+        timer.Start();
+    }
+
+    private void ShowPendingWhatsNew()
+    {
+        if (_pendingWhatsNew is not { } news || _line is null) return;
+        _pendingWhatsNew = null;
+        var win = new WhatsNewWindow(
+            news,
+            WindowsUpdater.CurrentVersion(),
+            _line.Theme,
+            theme =>
+            {
+                _settings.SetActiveTheme(theme);
+                _settingsStore?.Save(_settings);
+                _line.Theme = theme;
+                _settingsWindow?.Rebuild();
+            });
+        _whatsNewWindow = win;
+        win.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_whatsNewWindow, win)) _whatsNewWindow = null;
+        };
+        win.Show();
+        win.Activate();
+    }
+
     private void ShowFirstLaunchOnboarding()
     {
         if (_onboardingWindow is { IsLoaded: true } || _line is null) return;
@@ -492,6 +535,7 @@ public partial class App : Application
                 OnboardingWindow.ApplyDismissedWithoutAnswer(_settings, LaunchAtLogin.SetEnabled);
                 SaveAndApplySettings();
             }
+            QueueWhatsNewWhenReady();
         };
         _onboardingWindow.Show();
         _onboardingWindow.Activate();
@@ -536,6 +580,7 @@ public partial class App : Application
         _winEventDelegate = null;
         _recorder?.CloseSilently();
         _onboardingWindow?.Close();
+        _whatsNewWindow?.Close();
         _cleanupWindow?.Close();
         _settingsWindow?.Close();
         _heldManager?.Dispose();
