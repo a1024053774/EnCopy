@@ -40,6 +40,7 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 - [T-055 Windows 版的快捷键映射与贴回方式](tickets/T-055-windows-shortcuts-and-paste.md): 全局只占 `Alt+C`（可改键、被占提示），面板 `⌘` 改 `Ctrl`；恢复焦点发 `Ctrl+V`，管理员窗弹提示
 - [T-056 Windows 版的截图、系统能力替代与发布红线](tickets/T-056-windows-platform-and-release.md): 截图复制进 `EnCopy\Screenshots\` 原件不动；`Windows.Media.Ocr`；内置预览/标记/裁剪；绝不单发占 `releases/latest` 的包
 - [T-057 补齐 AGENTS.md 的 Windows 检查、构建、真机验收与发布约定](tickets/T-057-windows-agents-doc.md): 保留 Mac 原文，补齐 Windows 脚本、双版本隔离、发布护栏与 `evidence/` 验收工具约定
+- [T-083 Windows 截图飞向绳子的起点能否还原](tickets/T-083-windows-capture-flight.md): Windows 11 没有可靠的系统截图框选矩形来源；不改写系统截图入口，不开 build 票
 
 ## GitHub issues
 
@@ -66,8 +67,8 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 
 | Doc | Covers | Verified |
 | --- | --- | --- |
-| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | 5409ab9 |
+| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | dba2088 |
 | [README.md](../README.md) | `scripts/**`, `Package.swift` | 57a429e |
 | [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | 57a429e |
-| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | ad92a88 |
+| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | dba2088 |
 | [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | 57a429e |
