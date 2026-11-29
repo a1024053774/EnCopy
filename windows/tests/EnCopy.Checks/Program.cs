@@ -64,6 +64,7 @@ public static class Program
             ("ChristmasThemeSeasonalAndFairyLights", () => TestChristmasThemeSeasonalAndFairyLights(previewDir)),
             ("TopEdgeHoverAndFullScreenAvoidance", TestTopEdgeHoverAndFullScreenAvoidance),
             ("HeldZoomDragAndTakeDownNeighbours", TestHeldZoomDragAndTakeDownNeighbours),
+            ("ThemedFileCardNamesAndIcons", TestThemedFileCardNamesAndIcons),
             ("FilesImagesAppRulesAndRetentionContract", () => TestFilesImagesAppRulesAndRetentionContract(previewDir)),
             ("WindowsOcrAndImageTextBadge", () => TestWindowsOcrAndImageTextBadge(previewDir)),
             ("ScreenshotsWatchedFoldersLoginAndWindowTraits", () => TestScreenshotsWatchedFoldersLoginAndWindowTraits(previewDir)),
@@ -1697,6 +1698,108 @@ public static class Program
         var linkNote = Note.Parse(Path.Combine(notesDir, "Link s.txt"), "Notes/Link s.txt", "https://example.com/docs", DateTime.Now);
         var sharePayload = WindowsShareService.BuildPayload([linkNote]);
         Check(sharePayload.WebLink == new Uri("https://example.com/docs"), "Share payload extracts Uri for link cards");
+    }
+
+    private static void TestThemedFileCardNamesAndIcons()
+    {
+        Localization.SetLanguageOverride("zh-Hans");
+        var extDir = Path.Combine(Path.GetTempPath(), "encopy-themed-filecard-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(extDir, "HolidayFolder");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var f1 = Path.Combine(folder, "alpha one.txt");
+            var f2 = Path.Combine(folder, "beta two.pdf");
+            var f3 = Path.Combine(folder, "gamma three.csv");
+            File.WriteAllText(f1, "alpha");
+            File.WriteAllText(f2, "beta");
+            File.WriteAllText(f3, "gamma");
+
+            using var history = new History();
+            var line = new Line(history);
+            line.SetVisibleCapacity(5);
+            line.Theme = LineTheme.Pixel;
+            line.ShowsSourceApp = false;
+
+            var singleManifest = FileList.Make([f1]);
+            Check(singleManifest is not null, "Single-file manifest fixture is created");
+            history.RecordFileList(singleManifest!);
+            line.AddNew(singleManifest!);
+            var singleNote = line.LineItems.First(n => string.Equals(n.FilePath, singleManifest, StringComparison.OrdinalIgnoreCase));
+            Check(singleNote.Title == "alpha one.txt",
+                $"Single-file themed card title is the copied file name, got '{singleNote.Title}'");
+            Check(singleNote.Body == "HolidayFolder",
+                $"Single-file themed card footer is the containing folder name, got '{singleNote.Body}'");
+            var singleVisual = InspectRenderedRopeCard(line, singleManifest!);
+            Check(singleVisual.Images >= 1, "Single-file themed card uses the copied file's icon");
+            Check(singleVisual.HasText("alpha one.txt") && singleVisual.HasText("HolidayFolder"),
+                "Single-file themed card renders file name and folder");
+
+            var multiManifest = FileList.Make([f1, f2, f3]);
+            Check(multiManifest is not null, "Three-file manifest fixture is created");
+            history.RecordFileList(multiManifest!);
+            line.AddNew(multiManifest!);
+            var multiNote = line.LineItems.First(n => string.Equals(n.FilePath, multiManifest, StringComparison.OrdinalIgnoreCase));
+            Check(multiNote.Title == "3 个文件",
+                $"Three-file themed card title is the localized count, got '{multiNote.Title}'");
+            Check(multiNote.Body == "alpha one.txt, beta two.pdf, gamma three.csv",
+                $"Three-file themed card footer lists the first file names, got '{multiNote.Body}'");
+            var multiVisual = InspectRenderedRopeCard(line, multiManifest!);
+            Check(multiVisual.HasText("3 个文件") && multiVisual.HasText("alpha one.txt") && multiVisual.HasText("gamma three.csv"),
+                "Three-file themed card renders count and first names");
+            Check(multiVisual.Images >= 1,
+                $"Three-file themed card uses the first copied file's icon instead of a count-only badge (images={multiVisual.Images})");
+
+            File.Delete(f1);
+            File.Delete(f2);
+            File.Delete(f3);
+            line.ReloadFromHistory();
+            var movedVisual = InspectRenderedRopeCard(line, multiManifest!);
+            Check(movedVisual.HasText("alpha one.txt") && movedVisual.HasText("beta two.pdf"),
+                "After every copied file moves away, the themed card still uses the names recorded in the manifest");
+
+            var ordinary = Path.Combine(folder, "ordinary.bin");
+            File.WriteAllText(ordinary, "ordinary");
+            var ordinaryNote = Note.Load(ordinary, ordinary, DateTime.Now);
+            Check(ordinaryNote is not null && ordinaryNote.Title == "ordinary.bin" && ordinaryNote.Body == "HolidayFolder",
+                $"A non-manifest file still speaks for itself (got '{ordinaryNote?.Title}' / '{ordinaryNote?.Body}')");
+        }
+        finally
+        {
+            try { Directory.Delete(extDir, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static (int Images, Func<string, bool> HasText) InspectRenderedRopeCard(Line line, string cardPath)
+    {
+        var panel = new LinePanel(line, (_, _, _) => true, _ => true, () => { }, () => { });
+        try
+        {
+            panel.RenderOffscreen(1280, 344);
+            var root = (FrameworkElement)panel.Content;
+            var canvas = (Canvas)root.FindName("LineCanvas")!;
+            var fullPath = Path.GetFullPath(cardPath);
+            var card = canvas.Children.Cast<UIElement>()
+                .OfType<FrameworkElement>()
+                .FirstOrDefault(el => string.Equals(el.Tag as string, fullPath, StringComparison.OrdinalIgnoreCase));
+            Check(card is not null, $"Rendered rope contains the file card {Path.GetFileName(cardPath)}");
+            return (CountVisualChildrenOfType<Image>(card!), text => VisualContainsText(card!, text));
+        }
+        finally
+        {
+            panel.Close();
+        }
+    }
+
+    private static int CountVisualChildrenOfType<T>(DependencyObject root) where T : DependencyObject
+    {
+        int count = root is T ? 1 : 0;
+        int children = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < children; i++)
+        {
+            count += CountVisualChildrenOfType<T>(VisualTreeHelper.GetChild(root, i));
+        }
+        return count;
     }
 
     private static void TestFilesImagesAppRulesAndRetentionContract(string? previewDir)
