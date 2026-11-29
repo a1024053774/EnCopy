@@ -56,6 +56,7 @@ public sealed class AppSettings
     public double RetentionLastRunUnix { get; set; }
     public bool RecordingExplained { get; set; }
     public bool AutoUpdate { get; set; }
+    public string? WhatsNewSeenVersion { get; set; }
     public Dictionary<string, string> AppRules { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool ShortcutCustomized { get; set; }
     public SavedShortcut? CustomShortcut { get; set; }

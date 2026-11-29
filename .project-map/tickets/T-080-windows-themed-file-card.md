@@ -33,7 +33,7 @@ supersedes:
 
 先加入 `ThemedFileCardNamesAndIcons` 契约测试，不改实现。聚焦运行失败：
 
-`Single-file themed card footer is the containing folder name, got 'C:\Users\10240\AppData\Local\Temp\...\HolidayFolder'`
+`Single-file themed card footer is the containing folder name, got '<temp>\...\HolidayFolder'`
 
 同一测试还覆盖三文件清单的数量与前几个名字、多文件真实图标、全部移走后仍用清单记名、非清单普通文件照旧。
 

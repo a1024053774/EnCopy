@@ -70,6 +70,7 @@ public static class Program
             ("ScreenshotsWatchedFoldersLoginAndWindowTraits", () => TestScreenshotsWatchedFoldersLoginAndWindowTraits(previewDir)),
             ("MarkupBoundaryRenderWritebackAndReindex", TestMarkupBoundaryRenderWritebackAndReindex),
             ("VideoTrimBoundaryExportAndHiddenTemp", TestVideoTrimBoundaryExportAndHiddenTemp),
+            ("WhatsNewUpdateWindowAndFrequency", () => TestWhatsNewUpdateWindowAndFrequency(previewDir)),
             ("WindowsUpdaterReleaseSignatureAndReplacement", TestWindowsUpdaterReleaseSignatureAndReplacement),
             ("InstallScriptIsolated", TestInstallScriptIsolated),
         };
@@ -1791,6 +1792,27 @@ public static class Program
         }
     }
 
+    private static IEnumerable<T> FindVisualChildren<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is T match) yield return match;
+        int children = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < children; i++)
+        {
+            foreach (var nested in FindVisualChildren<T>(VisualTreeHelper.GetChild(root, i))) yield return nested;
+        }
+        if (children == 0)
+        {
+            if (root is ContentControl cc && cc.Content is DependencyObject contentObj)
+            {
+                foreach (var nested in FindVisualChildren<T>(contentObj)) yield return nested;
+            }
+            if (root is Decorator dec && dec.Child is DependencyObject decChild)
+            {
+                foreach (var nested in FindVisualChildren<T>(decChild)) yield return nested;
+            }
+        }
+    }
+
     private static int CountVisualChildrenOfType<T>(DependencyObject root) where T : DependencyObject
     {
         int count = root is T ? 1 : 0;
@@ -3060,6 +3082,63 @@ public static class Program
         enc.Frames.Add(BitmapFrame.Create(rtb));
         using var fs = File.Create(outputPath);
         enc.Save(fs);
+    }
+
+    private static void TestWhatsNewUpdateWindowAndFrequency(string? previewDir)
+    {
+        Localization.SetLanguageOverride("en");
+        var fresh = new AppSettings();
+        Check(WhatsNew.OnLaunch("0.4.4", fresh) is null,
+            "A first install shows no what's-new window");
+        Check(fresh.WhatsNewSeenVersion == "0.4.4",
+            $"A first install still records the current version (got '{fresh.WhatsNewSeenVersion}')");
+        Check(WhatsNew.OnLaunch("0.4.4", fresh) is null,
+            "The same version does not show what's-new a second time");
+
+        var legacy = new AppSettings { RecordingExplained = true };
+        var news = WhatsNew.OnLaunch("0.4.4", legacy);
+        Check(news is not null && news.Theme == LineTheme.Christmas && news.Points.Count == 2,
+            "A welcomed user with no recorded version is treated as updating to 0.4.4 and gets the Christmas entry");
+        Check(legacy.WhatsNewSeenVersion == "0.4.4", "Updating user records the version that was just shown");
+        Check(WhatsNew.OnLaunch("0.4.4", legacy) is null, "The update entry is shown only once");
+
+        var skip = new AppSettings { RecordingExplained = true, WhatsNewSeenVersion = "0.4.2" };
+        Check(WhatsNew.OnLaunch("0.4.4", skip) is not null, "Skipping versions still shows the new version's entry");
+
+        var downgrade = new AppSettings { RecordingExplained = true, WhatsNewSeenVersion = "0.4.5" };
+        Check(WhatsNew.OnLaunch("0.4.4", downgrade) is null, "Going back to an older version shows nothing");
+        Check(downgrade.WhatsNewSeenVersion == "0.4.4", "Even a downgrade records the version actually launched");
+
+        var unwritten = new AppSettings { RecordingExplained = true, WhatsNewSeenVersion = "0.4.4" };
+        Check(WhatsNew.OnLaunch("0.4.9", unwritten) is null,
+            "A version with no written entry shows nothing");
+        Check(unwritten.WhatsNewSeenVersion == "0.4.9",
+            "A version with no written entry still records that it launched");
+
+        Check(WindowsUpdater.CheckEvery == TimeSpan.FromHours(1),
+            "Update checks are once at launch plus once every hour");
+
+        var entry = WhatsNew.Entries["0.4.4"];
+        LineTheme? chosen = null;
+        var win = new WhatsNewWindow(entry, "0.4.4", LineTheme.Paper, theme => chosen = theme);
+        win.RenderOffscreen(420, 360);
+        if (previewDir is not null) SaveVisualPng(win, 420, 360, Path.Combine(previewDir, "00-offscreen-whats-new.png"));
+        Check(VisualContainsText(win, "New seasonal theme") && VisualContainsText(win, "file copied in Explorer"),
+            "What's-new window renders both written points");
+        Check(VisualContainsText(win, Localization.L("Got It")),
+            "What's-new window has the Got It button");
+        var useTitle = Localization.Format("Use {0}", ThemePalette.ThemeTitle(LineTheme.Christmas));
+        var useButton = FindVisualChildren<Button>(win).FirstOrDefault(b => string.Equals(b.Content as string, useTitle, StringComparison.Ordinal));
+        Check(useButton is not null, "Theme entry offers the Use this theme button when another theme is active");
+        useButton!.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Check(chosen == LineTheme.Christmas, "Use this theme invokes the theme callback");
+        win.Close();
+
+        var already = new WhatsNewWindow(entry, "0.4.4", LineTheme.Christmas, _ => { });
+        already.RenderOffscreen(420, 360);
+        Check(!VisualContainsText(already, useTitle),
+            "Already using the entry theme hides the Use this theme button");
+        already.Close();
     }
 
     private static void TestWindowsUpdaterReleaseSignatureAndReplacement()
