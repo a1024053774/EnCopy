@@ -357,7 +357,7 @@ public partial class LinePanel : Window
         _hoverZoomPollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
         _hoverZoomPollTimer.Tick += (_, _) =>
         {
-            if (!IsSummoned || (_getZoomOnHover is not null && !_getZoomOnHover()) || IsInteractionHoldActive || _line.BasketOpen)
+            if (!HoverZoomController.CanOpen(IsSummoned, _getZoomOnHover?.Invoke() ?? true, IsInteractionHoldActive, _line.BasketOpen))
             {
                 _zoomController.Hide();
                 return;
