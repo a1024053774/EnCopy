@@ -22,6 +22,7 @@ public partial class App : Application
     private Win32ClipboardBackend? _clipboardBackend;
     private ClipboardWatcher? _clipboardWatcher;
     private ScreenshotCoordinator? _screenshotCoordinator;
+    private NoteWatcher? _noteWatcher;
     private HeldWindowManager? _heldManager;
     private WindowsShareService? _shareService;
     private LinePanel? _panel;
@@ -155,6 +156,11 @@ public partial class App : Application
             }
         };
 
+        _noteWatcher = new NoteWatcher(
+            DataFolder.NotesFolder,
+            () => Dispatcher.BeginInvoke(new Action(HandleNotesFolderChanged)));
+        _noteWatcher.Start();
+
         WindowsUpdater.Shared.Configure(_settings, SaveAndApplySettings, () => _panel is not { IsSummoned: true });
         WindowsUpdater.Shared.Changed += () => Dispatcher.BeginInvoke(new Action(() =>
         {
@@ -244,6 +250,23 @@ public partial class App : Application
             welcomeTimer.Start();
         }
         QueueWhatsNewWhenReady();
+    }
+
+    private void HandleNotesFolderChanged()
+    {
+        if (_line is null) return;
+        var missing = _line.MissingNotePaths();
+        var refreshed = _line.RefreshNotes();
+        _line.PruneMissingFromLine();
+        _line.PruneMissingBasketNotes();
+        if (missing.Count > 0)
+        {
+            _panel?.CloseQuickLookForPaths(missing);
+        }
+        if (refreshed.Count > 0)
+        {
+            _panel?.RefreshQuickLookNotes(refreshed);
+        }
     }
 
     private void HandleNewCopiedItem(string path)
@@ -587,6 +610,7 @@ public partial class App : Application
         _shareService?.Dispose();
         _hotKey?.Dispose();
         _screenshotCoordinator?.Dispose();
+        _noteWatcher?.Dispose();
         _clipboardWatcher?.Dispose();
         _clipboardBackend?.Dispose();
         _searchIndex?.Dispose();

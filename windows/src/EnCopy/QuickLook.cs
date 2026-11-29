@@ -9,17 +9,34 @@ namespace EnCopy;
 /// </summary>
 public sealed class QuickLookSession
 {
+    private readonly List<Note> _items;
+
     private QuickLookSession(IReadOnlyList<Note> items, int index)
     {
-        Items = items;
+        _items = items.ToList();
         Index = index;
         IsOpen = true;
     }
 
-    public IReadOnlyList<Note> Items { get; }
+    public IReadOnlyList<Note> Items => _items;
     public int Index { get; private set; }
     public bool IsOpen { get; private set; }
     public Note Current => Items[Index];
+
+    /// <summary>
+    /// 外部保存只换同路径那张纸；返回 true 表示当前正在看的就是这张，窗口需要重绘。
+    /// </summary>
+    public bool ReplaceNote(Note note)
+    {
+        var full = Path.GetFullPath(note.FilePath);
+        for (int i = 0; i < _items.Count; i++)
+        {
+            if (!string.Equals(Path.GetFullPath(_items[i].FilePath), full, StringComparison.OrdinalIgnoreCase)) continue;
+            _items[i] = note;
+            return i == Index;
+        }
+        return false;
+    }
 
     public static QuickLookSession? Open(Line line, Note? target = null, bool? useBasket = null)
     {

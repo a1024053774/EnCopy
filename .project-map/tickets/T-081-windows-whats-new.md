@@ -2,7 +2,7 @@
 id: T-081
 title: Windows 更新后第一次打开弹「新东西」小窗
 type: build
-status: open
+status: closed
 blocked_by: [T-067]
 claimed_by: devin
 supersedes:

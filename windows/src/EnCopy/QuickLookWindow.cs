@@ -174,6 +174,19 @@ public sealed class QuickLookWindow : Window
         return root;
     }
 
+    public bool UsesAnyPath(IEnumerable<string> paths)
+    {
+        var wanted = new HashSet<string>(paths.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+        return _session.Items.Any(n => wanted.Contains(Path.GetFullPath(n.FilePath)));
+    }
+
+    public bool RefreshNote(Note note)
+    {
+        if (!_session.ReplaceNote(note)) return false;
+        RenderCurrent();
+        return true;
+    }
+
     public void RenderCurrent()
     {
         StopVideo();

@@ -2,7 +2,7 @@
 id: T-080
 title: Windows 纸以外主题里文件卡写文件名
 type: build
-status: open
+status: closed
 blocked_by: []
 claimed_by: devin
 supersedes:
