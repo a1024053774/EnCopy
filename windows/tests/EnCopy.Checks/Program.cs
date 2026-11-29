@@ -398,6 +398,21 @@ public static class Program
         Check(!LineKeyRouter.HandleKeyDown(Key.Right, ModifierKeys.None, false, "hello", false, line, _ => { }, () => { }, () => { }, () => { }, caretAtEnd: false),
             "Right yields to QueryBox when caret is inside query");
         Check(line.Picked?.FullText == beforeCaretPick, "Picked card unchanged while caret moves inside query");
+        Check(!LineKeyRouter.HandleKeyDown(Key.Left, ModifierKeys.Control, false, "hello world", false, line, _ => { }, () => { }, () => { }, () => { }, caretAtEnd: false),
+            "Ctrl+Left (Windows equivalent of Option-Left) yields to QueryBox word navigation");
+        Check(!LineKeyRouter.HandleKeyDown(Key.Home, ModifierKeys.None, false, "hello world", false, line, _ => { }, () => { }, () => { }, () => { }, caretAtEnd: false),
+            "Home (Windows equivalent of Command-Left) yields to QueryBox caret navigation");
+        Check(!LineKeyRouter.HandleKeyDown(Key.Right, ModifierKeys.None, false, "hello", true, line, _ => { }, () => { }, () => { }, () => { }, caretAtEnd: true),
+            "Right with selected query text yields to TextBox selection/caret handling");
+        Check(LineKeyRouter.HandleKeyDown(Key.Right, ModifierKeys.None, false, "hello", false, line, _ => { }, () => { }, () => { }, () => { }, caretAtEnd: true),
+            "Right picks a card again once caret is back at query end");
+
+        line.OpenBasket();
+        var beforeBasketGroupPick = line.BasketPicked?.FilePath;
+        Check(!LineKeyRouter.HandleKeyDown(Key.Left, ModifierKeys.None, false, "hello", false, line, _ => { }, () => { }, () => { }, () => { }, caretAtEnd: false),
+            "Basket Left also yields while caret is inside query");
+        Check(line.BasketPicked?.FilePath == beforeBasketGroupPick, "Basket group pick unchanged while caret moves inside query");
+        line.CloseBasket();
     }
 
     private static void TestQuickLookPreviewListAndFocusContract()
