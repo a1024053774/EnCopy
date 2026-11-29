@@ -4,7 +4,7 @@
 
 EnCopy v1：在 Tendedero 上改出来的剪贴板 App，日常能替代 iCopy。按 [spec](specs/encopy-v1.md) 做完：⌥C 挑一件贴回、篮子与过期和清理、iCopy 的日常件、纸和动画。设计细节在[设计方案 v0.3](../design/encopy-design.html)。
 
-Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为与词汇一致的 Windows 版。按 [Windows 版 spec](specs/encopy-windows.md) 先打通最细端到端，再逐张票补齐绳子、动画、OCR、截图、快速查看、标记、裁剪与应用内更新。
+Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为与词汇一致的 Windows 版。按 [Windows 版 spec](specs/encopy-windows.md) 先打通最细端到端，再逐张票补齐绳子、动画、OCR、截图、快速查看、标记、裁剪与应用内更新；后续目标是和 Mac 0.4.4 行为对齐，T-075～T-083 补齐计划后新增差异与逐项对照发现的缺口。
 
 ## Notes
 
