@@ -1062,6 +1062,53 @@ public static class Program
         store.Save(loaded1);
         var loadedNone = store.Load();
         Check(loadedNone.GetActiveShortcut() is null, "Removed shortcut persists as None rather than snapping back to Alt+C");
+
+        // T-075：设置页「更改快捷键…」把 Rebuild 直接交给录制流程；提交/删除/取消结束后不用重开设置就能看到当前生效值。
+        using var history = new History();
+        var uiLine = new Line(history);
+        var uiSettings = new AppSettings();
+        Action? finishRefresh = null;
+        var uiWin = new SettingsWindow(
+            uiSettings,
+            uiLine,
+            new SettingsCallbacks(
+                SaveAndApplySettings: () => { },
+                ChangeShortcut: after => finishRefresh = after,
+                OpenCleanup: () => { },
+                OpenScreenshotsFolder: () => { },
+                OpenDataFolder: () => { }));
+        uiWin.RenderOffscreen();
+
+        Button FindShortcutButton()
+        {
+            uiWin.RenderOffscreen();
+            var label = Localization.L("Change Shortcut…");
+            var found = FindVisualDescendants(uiWin)
+                .OfType<Button>()
+                .FirstOrDefault(b => Equals(b.Content, label) || (b.Content is TextBlock tb && tb.Text == label));
+            Check(found is not null, "Settings shortcut button must exist");
+            return found!;
+        }
+
+        FindShortcutButton().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(finishRefresh is not null, "Change Shortcut must receive the settings refresh callback");
+        uiSettings.SetActiveShortcut(custom);
+        finishRefresh!();
+        uiWin.RenderOffscreen();
+        Check(VisualContainsText(uiWin, custom.Display), "settings must show the newly recorded shortcut immediately");
+
+        finishRefresh = null;
+        FindShortcutButton().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(finishRefresh is not null, "second recording must also receive refresh callback");
+        uiSettings.SetActiveShortcut(null);
+        finishRefresh!();
+        uiWin.RenderOffscreen();
+        Check(VisualContainsText(uiWin, Localization.L("None")), "removing shortcut must show None immediately");
+
+        finishRefresh!();
+        uiWin.RenderOffscreen();
+        Check(VisualContainsText(uiWin, Localization.L("None")), "cancel after removal must leave the effective shortcut display unchanged");
+        uiWin.Close();
     }
 
     private static void TestLinePanelRenderAndClickThrough(string? previewDir)
@@ -2625,6 +2672,16 @@ public static class Program
             crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : (crc >> 1);
         }
         return crc;
+    }
+
+    private static IEnumerable<DependencyObject> FindVisualDescendants(DependencyObject root)
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is not DependencyObject dep) continue;
+            yield return dep;
+            foreach (var nested in FindVisualDescendants(dep)) yield return nested;
+        }
     }
 
     private static bool VisualContainsText(DependencyObject root, string substring)
