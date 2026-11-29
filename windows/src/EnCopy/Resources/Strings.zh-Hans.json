@@ -183,5 +183,19 @@
   "Done and Save": "完成并保存",
   "Trim": "裁剪",
   "Start": "开始",
-  "End": "结束"
+  "End": "结束",
+  "Automatic updates": "自动更新",
+  "Check Now": "立即检查",
+  "Check for updates": "检查更新",
+  "Checking…": "正在检查…",
+  "EnCopy is up to date": "EnCopy 已是最新",
+  "Version {0} is available": "发现新版本 {0}",
+  "Installing update…": "正在安装更新…",
+  "New version": "新版本",
+  "Update to {0} and restart…": "更新到 {0} 并重启…",
+  "Update EnCopy to {0}?": "把 EnCopy 更新到 {0} 吗？",
+  "EnCopy will quit and open again.": "EnCopy 会退出并重新打开。",
+  "Couldn't reach GitHub": "连不上 GitHub",
+  "EnCopy wasn't updated": "EnCopy 没有更新",
+  "This copy is unchanged. You can download the new version from the releases page.": "当前这份没有改动。你可以去发布页手动下载新版本。"
 }

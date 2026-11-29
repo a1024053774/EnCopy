@@ -68,6 +68,7 @@ public static class Program
             ("ScreenshotsWatchedFoldersLoginAndWindowTraits", () => TestScreenshotsWatchedFoldersLoginAndWindowTraits(previewDir)),
             ("MarkupBoundaryRenderWritebackAndReindex", TestMarkupBoundaryRenderWritebackAndReindex),
             ("VideoTrimBoundaryExportAndHiddenTemp", TestVideoTrimBoundaryExportAndHiddenTemp),
+            ("WindowsUpdaterReleaseSignatureAndReplacement", TestWindowsUpdaterReleaseSignatureAndReplacement),
             ("InstallScriptIsolated", TestInstallScriptIsolated),
         };
 
@@ -2728,6 +2729,106 @@ public static class Program
         enc.Frames.Add(BitmapFrame.Create(rtb));
         using var fs = File.Create(outputPath);
         enc.Save(fs);
+    }
+
+    private static void TestWindowsUpdaterReleaseSignatureAndReplacement()
+    {
+        Check(WindowsUpdater.IsNewer("0.10.0", "0.9.9"), "0.10 must be newer than 0.9");
+        Check(WindowsUpdater.IsNewer("v0.4.4", "0.4"), "leading v and missing patch compare correctly");
+        Check(!WindowsUpdater.IsNewer("0.4.4", "0.4.4"), "same version is not newer");
+        Check(WindowsUpdater.CheckEvery == TimeSpan.FromHours(1), "automatic checks must run once an hour after the launch check");
+        Check(!new AppSettings().AutoUpdate, "automatic update must default off");
+        Check(!WindowsUpdater.IsOffered, "development copy must not check for updates");
+
+        string feed = """
+[
+  {"tag_name":"v9.9.9","draft":false,"prerelease":false,"body":"mac only","assets":[{"name":"EnCopy.dmg","browser_download_url":"https://example.test/mac.dmg"}]},
+  {"tag_name":"v0.5.0","draft":true,"prerelease":false,"body":"draft","assets":[{"name":"EnCopy-windows-x64.zip","browser_download_url":"https://example.test/draft.zip"}]},
+  {"tag_name":"v0.4.5","draft":false,"prerelease":true,"body":"# What's new\n**First** Windows thing.\n\n## Install\nsteps\n---\nEnglish","assets":[{"name":"EnCopy-windows-x64.zip","browser_download_url":"https://example.test/win.zip"}]}
+]
+""";
+        var rel = WindowsUpdater.ParseReleaseList(feed);
+        Check(rel is not null, "must skip mac-only and draft releases and accept a prerelease carrying the Windows asset");
+        Check(rel!.Version == "0.4.5" && rel.Prerelease && rel.DownloadUrl.EndsWith("win.zip", StringComparison.Ordinal), "wrong release or asset selected");
+        Check(WindowsUpdater.WhatsNew(rel.Notes) == "First Windows thing.", "whats-new extraction must stop before install steps and strip markdown");
+        Check(WindowsUpdater.ParseReleaseList("[]") is null, "empty release list has no Windows update");
+
+        string caseDir = DataFolder.Root;
+        string zipDir = Path.Combine(caseDir, "zipsrc");
+        Directory.CreateDirectory(zipDir);
+        File.WriteAllText(Path.Combine(zipDir, "not-encopy.txt"), "x");
+        string zipPath = Path.Combine(caseDir, "bad.zip");
+        if (File.Exists(zipPath)) File.Delete(zipPath);
+        System.IO.Compression.ZipFile.CreateFromDirectory(zipDir, zipPath);
+        bool missingRejected = false;
+        try { WindowsUpdater.ExtractPackage(zipPath, Path.Combine(caseDir, "bad-out")); }
+        catch (InvalidOperationException) { missingRejected = true; }
+        Check(missingRejected, "zip without EnCopy.exe must be rejected");
+
+        string scriptPath = Path.Combine(caseDir, "replace.ps1");
+        WindowsUpdater.WriteReplacementScript(scriptPath, Path.Combine(caseDir, "staged"), Path.Combine(caseDir, "install"), 4321);
+        string script = File.ReadAllText(scriptPath);
+        Check(script.Contains("Get-Process -Id 4321") && script.Contains("robocopy") && script.Contains("Start-Process"), "replacement script must wait, mirror, and relaunch");
+
+        string? processPath = Environment.ProcessPath;
+        Check(processPath is not null && File.Exists(processPath), "test process path missing");
+        string unsignedCurrent = Path.Combine(caseDir, "current.exe");
+        string stagedDir = Path.Combine(caseDir, "signed-staged");
+        Directory.CreateDirectory(stagedDir);
+        string signedNew = Path.Combine(stagedDir, "EnCopy.exe");
+        File.Copy(processPath!, unsignedCurrent, overwrite: true);
+        File.Copy(processPath!, signedNew, overwrite: true);
+        var unsignedInspect = Authenticode.Inspect(unsignedCurrent);
+        Check(!unsignedInspect.IsCryptographicallyValid, "unsigned test executable must not count as validly signed");
+
+        string signCommand = "$cert = Get-ChildItem Cert:\\CurrentUser\\My | Where-Object Subject -eq 'CN=EnCopy Local Update Signing' | Select-Object -First 1; " +
+            "if ($null -eq $cert) { exit 44 }; " +
+            "$sig = Set-AuthenticodeSignature -FilePath '" + signedNew.Replace("'", "''") + "' -Certificate $cert -HashAlgorithm SHA256; " +
+            "if ($sig.Status -eq 'NotSigned') { exit 45 }";
+        var psi = new ProcessStartInfo
+        {
+            FileName = "powershell.exe",
+            Arguments = "-NoProfile -ExecutionPolicy Bypass -Command \"" + signCommand.Replace("\"", "\\\"") + "\"",
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        var proc = Process.Start(psi)!;
+        proc.WaitForExit(30000);
+        Check(proc.ExitCode == 0, "fixed signing certificate must be available and sign the fixture");
+        var signedInspect = Authenticode.Inspect(signedNew);
+        Check(signedInspect.IsCryptographicallyValid && signedInspect.PublicKeyFingerprint.Length == 64, $"signed fixture must verify and expose a SHA-256 public key fingerprint (status=0x{signedInspect.TrustStatus:X8}, fp={signedInspect.PublicKeyFingerprint})");
+
+        string signedCurrent = Path.Combine(caseDir, "signed-current.exe");
+        File.Copy(processPath!, signedCurrent, overwrite: true);
+        signCommand = signCommand.Replace(signedNew.Replace("'", "''"), signedCurrent.Replace("'", "''"));
+        var psiCurrent = new ProcessStartInfo { FileName = "powershell.exe", UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        psiCurrent.ArgumentList.Add("-NoProfile");
+        psiCurrent.ArgumentList.Add("-ExecutionPolicy");
+        psiCurrent.ArgumentList.Add("Bypass");
+        psiCurrent.ArgumentList.Add("-Command");
+        psiCurrent.ArgumentList.Add(signCommand);
+        proc = Process.Start(psiCurrent)!;
+        proc.WaitForExit(30000);
+        Check(proc.ExitCode == 0, "fixture current executable must sign too");
+        WindowsUpdater.VerifyPackage(stagedDir, signedCurrent, "0.0.1");
+
+        bool unsignedCurrentRejected = false;
+        try { WindowsUpdater.VerifyPackage(stagedDir, unsignedCurrent, "0.0.1"); }
+        catch (InvalidOperationException) { unsignedCurrentRejected = true; }
+        Check(unsignedCurrentRejected, "an unsigned running copy must refuse replacement");
+
+        string unsignedStaged = Path.Combine(caseDir, "unsigned-staged");
+        Directory.CreateDirectory(unsignedStaged);
+        File.Copy(processPath!, Path.Combine(unsignedStaged, "EnCopy.exe"), overwrite: true);
+        bool unsignedDownloadRejected = false;
+        try { WindowsUpdater.VerifyPackage(unsignedStaged, signedCurrent, "0.0.1"); }
+        catch (InvalidOperationException) { unsignedDownloadRejected = true; }
+        Check(unsignedDownloadRejected, "an unsigned downloaded package must be rejected");
+
+        byte tamper = File.ReadAllBytes(signedNew)[0] == 0 ? (byte)1 : (byte)0;
+        File.WriteAllBytes(signedNew, File.ReadAllBytes(signedNew).Select((b, i) => i == 0 ? tamper : b).ToArray());
+        Check(!Authenticode.Inspect(signedNew).IsCryptographicallyValid, "tampering after signing must invalidate Authenticode");
     }
 
     private static void TestInstallScriptIsolated()

@@ -54,6 +54,7 @@ public sealed class AppSettings
     public long OriginalsCapBytes { get; set; } = 1L << 30;
     public double RetentionLastRunUnix { get; set; }
     public bool RecordingExplained { get; set; }
+    public bool AutoUpdate { get; set; }
     public Dictionary<string, string> AppRules { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool ShortcutCustomized { get; set; }
     public SavedShortcut? CustomShortcut { get; set; }

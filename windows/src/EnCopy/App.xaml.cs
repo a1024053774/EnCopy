@@ -149,6 +149,14 @@ public partial class App : Application
             }
         };
 
+        WindowsUpdater.Shared.Configure(_settings, SaveAndApplySettings, () => _panel is not { IsSummoned: true });
+        WindowsUpdater.Shared.Changed += () => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            _trayIcon?.Refresh();
+            _settingsWindow?.Rebuild();
+        }));
+        WindowsUpdater.Shared.Start();
+
         _trayIcon = new TrayIcon(
             onToggleSummon: () => _panel.SummonOrToggleFromTray(),
             isSummoned: () => _panel.IsSummoned,
@@ -190,7 +198,9 @@ public partial class App : Application
             getActiveShortcut: () => _settings.GetActiveShortcut(),
             onQuit: () => Shutdown(),
             onOpenCleanup: OpenCleanupWindow,
-            onOpenSettings: OpenSettingsWindow);
+            onOpenSettings: OpenSettingsWindow,
+            getAvailableUpdate: () => WindowsUpdater.Shared.Available,
+            onInstallUpdate: () => _ = WindowsUpdater.Shared.ConfirmAndInstallAsync());
 
         var activeShortcut = _settings.GetActiveShortcut();
         if (activeShortcut is { } s && !ApplyHotKey(s))

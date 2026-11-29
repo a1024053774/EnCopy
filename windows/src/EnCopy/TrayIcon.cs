@@ -14,6 +14,7 @@ namespace EnCopy;
 public sealed class TrayIcon : IDisposable
 {
     private readonly WF.NotifyIcon _notify;
+    private readonly WF.ToolStripMenuItem? _updateItem;
     private readonly WF.ToolStripMenuItem _summonItem;
     private readonly WF.ToolStripMenuItem _pauseItem;
     private readonly WF.ToolStripMenuItem _shortcutItem;
@@ -32,6 +33,7 @@ public sealed class TrayIcon : IDisposable
     private readonly Func<LineTheme> _getTheme;
     private readonly Func<bool> _getZoomOnHover;
     private readonly Func<bool> _hasHeldItems;
+    private readonly Func<UpdateRelease?> _getAvailableUpdate;
 
     private SD.Icon? _currentIcon;
     private int _swayStepIndex = -1;
@@ -54,7 +56,9 @@ public sealed class TrayIcon : IDisposable
         Func<Shortcut?> getActiveShortcut,
         Action onQuit,
         Action? onOpenCleanup = null,
-        Action? onOpenSettings = null)
+        Action? onOpenSettings = null,
+        Func<UpdateRelease?>? getAvailableUpdate = null,
+        Action? onInstallUpdate = null)
     {
         _isSummoned = isSummoned;
         _isPaused = isPaused;
@@ -64,10 +68,12 @@ public sealed class TrayIcon : IDisposable
         _getTheme = getTheme;
         _getZoomOnHover = getZoomOnHover;
         _hasHeldItems = hasHeldItems;
+        _getAvailableUpdate = getAvailableUpdate ?? (() => null);
 
         _swayTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Motion.TraySwayDuration / Motion.TraySwayAngles.Length) };
         _swayTimer.Tick += (_, _) => StepSway();
 
+        _updateItem = onInstallUpdate is null ? null : new WF.ToolStripMenuItem("", null, (_, _) => onInstallUpdate());
         _summonItem = new WF.ToolStripMenuItem(Localization.L("Show line"), null, (_, _) => onToggleSummon());
         _pauseItem = new WF.ToolStripMenuItem(Localization.L("Pause recording"), null, (_, _) =>
         {
@@ -137,6 +143,7 @@ public sealed class TrayIcon : IDisposable
 
         var menu = new WF.ContextMenuStrip();
         menu.Opening += (_, _) => Refresh();
+        if (_updateItem is not null) menu.Items.Add(_updateItem);
         menu.Items.Add(_summonItem);
         menu.Items.Add(_pauseItem);
         menu.Items.Add(new WF.ToolStripSeparator());
@@ -176,6 +183,12 @@ public sealed class TrayIcon : IDisposable
         int? keepOnLine = _getKeepOnLine();
         var activeTheme = _getTheme();
 
+        if (_updateItem is not null)
+        {
+            var update = _getAvailableUpdate();
+            _updateItem.Visible = update is not null;
+            if (update is not null) _updateItem.Text = Localization.Format("Update to {0} and restart…", update.Version);
+        }
         _summonItem.Text = summoned ? Localization.L("Hide line") : Localization.L("Show line");
         _pauseItem.Checked = paused;
         _keepFitItem.Checked = keepOnLine is null;
@@ -260,7 +273,7 @@ public sealed class TrayIcon : IDisposable
 
     private void ApplyIcon(bool paused, int itemCount, float swayAngle)
     {
-        var next = CreateRopeIcon(paused, itemCount, swayAngle);
+        var next = CreateRopeIcon(paused, itemCount, swayAngle, _getAvailableUpdate() is not null);
         var prev = _currentIcon;
         _currentIcon = next;
         _notify.Icon = next;
@@ -283,9 +296,9 @@ public sealed class TrayIcon : IDisposable
         });
     }
 
-    private static SD.Icon CreateRopeIcon(bool paused, int itemCount, float swayAngle)
+    private static SD.Icon CreateRopeIcon(bool paused, int itemCount, float swayAngle, bool updateAvailable = false)
     {
-        using var bmp = CreateRopeBitmap(paused, itemCount, swayAngle);
+        using var bmp = CreateRopeBitmap(paused, itemCount, swayAngle, updateAvailable);
         IntPtr hIcon = bmp.GetHicon();
         try
         {
@@ -298,7 +311,7 @@ public sealed class TrayIcon : IDisposable
         }
     }
 
-    private static SD.Bitmap CreateRopeBitmap(bool paused, int itemCount, float swayAngle)
+    private static SD.Bitmap CreateRopeBitmap(bool paused, int itemCount, float swayAngle, bool updateAvailable = false)
     {
         var bmp = new SD.Bitmap(32, 32, SD.Imaging.PixelFormat.Format32bppArgb);
         using var g = SD.Graphics.FromImage(bmp);
@@ -337,6 +350,13 @@ public sealed class TrayIcon : IDisposable
             DrawCard(g, 16.5f, 13f, 9f, 12f, 6f + swayAngle * 0.85f, cardColor, pegColor);
         }
 
+        if (updateAvailable)
+        {
+            using var dotBrush = new SD.SolidBrush(SD.Color.FromArgb(232, 92, 64));
+            using var dotPen = new SD.Pen(SD.Color.White, 1.5f);
+            g.FillEllipse(dotBrush, 21, 21, 10, 10);
+            g.DrawEllipse(dotPen, 21, 21, 10, 10);
+        }
         return bmp;
     }
 

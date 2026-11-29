@@ -183,5 +183,19 @@
   "Done and Save": "Done and Save",
   "Trim": "Trim",
   "Start": "Start",
-  "End": "End"
+  "End": "End",
+  "Automatic updates": "Automatic updates",
+  "Check Now": "Check Now",
+  "Check for updates": "Check for updates",
+  "Checking…": "Checking…",
+  "EnCopy is up to date": "EnCopy is up to date",
+  "Version {0} is available": "Version {0} is available",
+  "Installing update…": "Installing update…",
+  "New version": "New version",
+  "Update to {0} and restart…": "Update to {0} and restart…",
+  "Update EnCopy to {0}?": "Update EnCopy to {0}?",
+  "EnCopy will quit and open again.": "EnCopy will quit and open again.",
+  "Couldn't reach GitHub": "Couldn't reach GitHub",
+  "EnCopy wasn't updated": "EnCopy wasn't updated",
+  "This copy is unchanged. You can download the new version from the releases page.": "This copy is unchanged. You can download the new version from the releases page."
 }
