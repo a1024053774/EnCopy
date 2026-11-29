@@ -158,6 +158,7 @@ public sealed class AppSettings
         "minimal" => LineTheme.Minimal,
         "neon" => LineTheme.Neon,
         "washi" => LineTheme.Washi,
+        "christmas" => LineTheme.Christmas,
         _ => LineTheme.Paper
     };
 
@@ -168,6 +169,7 @@ public sealed class AppSettings
         LineTheme.Minimal => "minimal",
         LineTheme.Neon => "neon",
         LineTheme.Washi => "washi",
+        LineTheme.Christmas => "christmas",
         _ => "paper"
     };
 

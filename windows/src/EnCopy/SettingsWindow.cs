@@ -18,9 +18,9 @@ public sealed record SettingsCallbacks(
     Action OpenDataFolder);
 
 /// <summary>
-/// 跟主题走的五页纸签设置窗口（T-051 / T-061）：
-/// 页签包括「通用」「挂上复制的内容」「截图」「晾衣绳」「保留」，
-/// 底板、纸张与选中色随六套主题实时变换，持久化到 Settings.json。
+/// 跟主题走的六页纸签设置窗口（T-051 / T-061 / T-078）：
+/// 页签包括「通用」「外观」「挂上复制的内容」「截图」「晾衣绳」「保留」，
+/// 底板、纸张与选中色随七套主题实时变换，持久化到 Settings.json。
 /// </summary>
 public sealed class SettingsWindow : Window
 {
@@ -802,12 +802,51 @@ public sealed class SettingsWindow : Window
 
         var ropeFig = new PathFigure { StartPoint = new Point(0, 12), IsClosed = false };
         ropeFig.Segments.Add(new QuadraticBezierSegment(new Point(76, 22), new Point(152, 12), true));
+        var ropeGeometry = new PathGeometry([ropeFig]);
         scene.Children.Add(new System.Windows.Shapes.Path
         {
-            Data = new PathGeometry([ropeFig]),
-            Stroke = ThemePalette.Brush(swatchTheme == LineTheme.Neon ? Color.FromRgb(0x33, 0xF2, 0xFF) : Color.FromRgb(0x8A, 0x6D, 0x45)),
-            StrokeThickness = 2.0
+            Data = ropeGeometry,
+            Stroke = ThemePalette.Brush(swatchTheme switch
+            {
+                LineTheme.Neon => Color.FromRgb(0x33, 0xF2, 0xFF),
+                LineTheme.Christmas => Color.FromRgb(0x0D, 0x4D, 0x26),
+                _ => Color.FromRgb(0x8A, 0x6D, 0x45)
+            }),
+            StrokeThickness = swatchTheme == LineTheme.Christmas ? 2.6 : 2.0
         });
+        if (swatchTheme == LineTheme.Christmas)
+        {
+            scene.Children.Add(new System.Windows.Shapes.Path
+            {
+                Data = ropeGeometry,
+                Stroke = ThemePalette.Brush(Color.FromRgb(0x33, 0x94, 0x4D)),
+                StrokeThickness = 2.6,
+                StrokeDashArray = [3.0, 4.0]
+            });
+            Color[] bulbColors =
+            [
+                Color.FromRgb(0xFF, 0x40, 0x40),
+                Color.FromRgb(0xFF, 0xD1, 0x33),
+                Color.FromRgb(0x4D, 0xD9, 0x66),
+                Color.FromRgb(0x59, 0x99, 0xFF)
+            ];
+            for (int i = 0; i < 6; i++)
+            {
+                double t = 0.08 + i * 0.168;
+                double u = 1.0 - t;
+                double x = 2.0 * u * t * 76.0 + t * t * 152.0;
+                double y = u * u * 12.0 + 2.0 * u * t * 22.0 + t * t * 12.0 + 2.0;
+                var bulb = new Ellipse
+                {
+                    Width = 3.6,
+                    Height = 4.6,
+                    Fill = ThemePalette.Brush(bulbColors[i % bulbColors.Length])
+                };
+                Canvas.SetLeft(bulb, x - 1.8);
+                Canvas.SetTop(bulb, y - 1.0);
+                scene.Children.Add(bulb);
+            }
+        }
 
         var leftCard = BuildMiniCard(swatchTheme, PaperKind.Receipt, -4.0);
         Canvas.SetLeft(leftCard, 30);
@@ -818,6 +857,15 @@ public sealed class SettingsWindow : Window
         Canvas.SetLeft(rightCard, 84);
         Canvas.SetTop(rightCard, 15);
         scene.Children.Add(rightCard);
+
+        if (ThemePalette.IsSeasonal(swatchTheme))
+        {
+            var ribbon = BuildSeasonRibbon();
+            Canvas.SetLeft(ribbon, 78);
+            Canvas.SetTop(ribbon, 7);
+            Panel.SetZIndex(ribbon, 20);
+            scene.Children.Add(ribbon);
+        }
 
         var frame = new Border
         {
@@ -852,6 +900,43 @@ public sealed class SettingsWindow : Window
             onClick();
         };
         return stack;
+    }
+
+    private static FrameworkElement BuildSeasonRibbon()
+    {
+        var ribbon = new Grid
+        {
+            Width = 100,
+            Height = 15,
+            Background = ThemePalette.Brush(ThemePalette.ChristmasRed),
+            IsHitTestVisible = false,
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            RenderTransform = new RotateTransform(35),
+            Effect = new DropShadowEffect { BlurRadius = 1.5, ShadowDepth = 1, Opacity = 0.3, Color = Colors.Black }
+        };
+        var gold = ThemePalette.Brush(Color.FromRgb(0xFA, 0xCC, 0x4D));
+        ribbon.Children.Add(new Rectangle
+        {
+            Height = 1.5,
+            Fill = gold,
+            VerticalAlignment = VerticalAlignment.Top
+        });
+        ribbon.Children.Add(new Rectangle
+        {
+            Height = 1.5,
+            Fill = gold,
+            VerticalAlignment = VerticalAlignment.Bottom
+        });
+        ribbon.Children.Add(new TextBlock
+        {
+            Text = Localization.L("Seasonal"),
+            FontSize = 8.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        return ribbon;
     }
 
     private static Border BuildMiniCard(LineTheme theme, PaperKind paper, double tilt)

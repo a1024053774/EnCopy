@@ -13,6 +13,20 @@ using WpfPath = System.Windows.Shapes.Path;
 namespace EnCopy;
 
 /// <summary>
+/// 圣诞季彩灯的亮暗节拍：正常动画下三拍一轮，Windows 关闭动画效果时没有节拍、全部常亮。
+/// </summary>
+public static class FairyLights
+{
+    public const int IntervalMilliseconds = 800;
+
+    public static int? PhaseForTick(bool reduced, long tick) =>
+        reduced ? null : (int)(tick % 3);
+
+    public static bool IsDimmed(int? phase, int index) =>
+        phase is { } value && (value + index) % 3 == 0;
+}
+
+/// <summary>
 /// 延迟区分鼠标单击复制与双击贴回，防止 Click1 立即挪回绳头重绘绳子而导致 Click2 落空（P1 竞态防护）。
 /// </summary>
 public sealed class CardClickCoordinator
@@ -87,13 +101,20 @@ public sealed record CardInteractionCallbacks(
     Func<Note, UIElement, ContextMenu>? BuildContextMenu = null);
 
 /// <summary>
-/// 渲染六套主题下的五种纸张卡片、六色种类标签、主题夹子、绳索、号码贴纸与篮子长条行（PaperStrip）。
+/// 渲染七套主题下的五种纸张卡片、六色种类标签、主题夹子、绳索、号码贴纸与篮子长条行（PaperStrip）。
 /// </summary>
 public static class PaperCardView
 {
     private static readonly FontFamily MonoFont = new("Consolas, Cascadia Mono, Courier New");
     private static readonly FontFamily SansFont = new("Microsoft YaHei UI, Segoe UI");
     private static readonly Dictionary<string, BitmapImage?> ThumbCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Color[] FairyBulbColors =
+    [
+        Color.FromRgb(0xFF, 0x40, 0x40),
+        Color.FromRgb(0xFF, 0xD1, 0x33),
+        Color.FromRgb(0x4D, 0xD9, 0x66),
+        Color.FromRgb(0x59, 0x99, 0xFF)
+    ];
 
     private sealed record CardMotionHandle(
         string FilePath,
@@ -104,6 +125,14 @@ public static class PaperCardView
         TranslateTransform HopTranslate,
         ScaleTransform PegScale);
 
+    private sealed record FairyBulbHandle(
+        int Index,
+        double T,
+        Color Color,
+        Ellipse Glow,
+        Ellipse Bulb,
+        Rectangle Cap);
+
     private sealed record RopeMotionHandles(
         QuadraticBezierSegment RopeCurve,
         UIElement? EmptyHint,
@@ -111,7 +140,8 @@ public static class PaperCardView
         double? KnotX,
         System.Windows.Shapes.Line? BasketCord,
         double BasketHandleX,
-        IReadOnlyList<CardMotionHandle> Cards);
+        IReadOnlyList<CardMotionHandle> Cards,
+        IReadOnlyList<FairyBulbHandle> FairyBulbs);
 
     public static void ApplyMotionTransforms(Canvas canvas, double canvasWidth, MotionEngine motion)
     {
@@ -135,6 +165,11 @@ public static class PaperCardView
             handles.BasketCord.Y1 = ScreenPlacement.RopeY(handles.BasketHandleX, canvasWidth, sagScale);
         }
 
+        foreach (var bulb in handles.FairyBulbs)
+        {
+            PositionFairyBulb(bulb, FairyBulbPoint(canvasWidth, bulb.T, sagScale));
+        }
+
         foreach (var card in handles.Cards)
         {
             double ropeY = ScreenPlacement.RopeY(card.CenterX, canvasWidth, sagScale);
@@ -145,6 +180,26 @@ public static class PaperCardView
             card.PegScale.ScaleX = ps;
             card.PegScale.ScaleY = ps;
         }
+    }
+
+    public static void ApplyFairyLightsPhase(Canvas canvas, int? phase)
+    {
+        if (canvas.Tag is not RopeMotionHandles handles) return;
+        foreach (var bulb in handles.FairyBulbs)
+        {
+            bool dim = FairyLights.IsDimmed(phase, bulb.Index);
+            bulb.Bulb.Opacity = dim ? 0.45 : 1.0;
+            bulb.Glow.Opacity = dim ? 0.0 : 0.28;
+        }
+    }
+
+    public static IReadOnlyList<(int Index, double BulbOpacity, double GlowOpacity, Color Color)> FairyLightStatesForTest(Canvas canvas)
+    {
+        if (canvas.Tag is not RopeMotionHandles handles) return [];
+        return handles.FairyBulbs
+            .OrderBy(b => b.Index)
+            .Select(b => (b.Index, b.Bulb.Opacity, b.Glow.Opacity, b.Color))
+            .ToArray();
     }
 
     public static UIElement BuildRopeAndCards(
@@ -163,7 +218,7 @@ public static class PaperCardView
 
         var theme = line.Theme;
         double sagScale = motion?.RopeSagScale ?? 1.0;
-        var ropeCurve = DrawRope(canvas, canvasWidth, isDark, theme, sagScale);
+        var (ropeCurve, fairyBulbs) = DrawRope(canvas, canvasWidth, isDark, theme, sagScale);
 
         UIElement? emptyHint = null;
         UIElement? knotElement = null;
@@ -318,7 +373,7 @@ public static class PaperCardView
             canvas.Children.Add(handle);
         }
 
-        canvas.Tag = new RopeMotionHandles(ropeCurve, emptyHint, knotElement, recordedKnotX, basketCord, basketHandleX, cardHandles);
+        canvas.Tag = new RopeMotionHandles(ropeCurve, emptyHint, knotElement, recordedKnotX, basketCord, basketHandleX, cardHandles, fairyBulbs);
         return canvas;
     }
 
@@ -1129,6 +1184,25 @@ public static class PaperCardView
             }
             grid.Children.Add(dots);
         }
+        else if (theme == LineTheme.Christmas)
+        {
+            grid.Children.Add(new Border
+            {
+                Margin = new Thickness(3),
+                CornerRadius = new CornerRadius(Math.Max(1.0, corner - 3.0)),
+                BorderBrush = ThemePalette.Brush(Color.FromArgb(0xD9, 0xC7, 0x17, 0x24)),
+                BorderThickness = new Thickness(1.6),
+                IsHitTestVisible = false
+            });
+            grid.Children.Add(new Border
+            {
+                Margin = new Thickness(6),
+                CornerRadius = new CornerRadius(Math.Max(1.0, corner - 5.0)),
+                BorderBrush = ThemePalette.Brush(Color.FromArgb(0xB3, 0x14, 0x6B, 0x38)),
+                BorderThickness = new Thickness(0.8),
+                IsHitTestVisible = false
+            });
+        }
 
         if (edge is { } e)
         {
@@ -1800,6 +1874,9 @@ public static class PaperCardView
                 return host;
             }
 
+            case LineTheme.Christmas:
+                return BuildCandyCane(pinned);
+
             case LineTheme.Washi:
             {
                 var baseColor = pinned ? Color.FromArgb(0xCC, 0x73, 0x73, 0x73) : Color.FromArgb(0xCF, 0xF0, 0x99, 0x8C);
@@ -1835,6 +1912,55 @@ public static class PaperCardView
             default:
                 return BuildClothespin(pinned);
         }
+    }
+
+    private static FrameworkElement BuildCandyCane(bool pinned)
+    {
+        var stripe = pinned ? ThemePalette.ChristmasGreen : ThemePalette.ChristmasRed;
+        var host = new Grid
+        {
+            Width = 14,
+            Height = 28,
+            IsHitTestVisible = false,
+            Effect = new DropShadowEffect { BlurRadius = 2.5, ShadowDepth = 1.2, Opacity = 0.28, Color = Colors.Black }
+        };
+        host.Children.Add(new WpfPath
+        {
+            Data = CandyCaneGeometry(),
+            Stroke = ThemePalette.Brush(Color.FromArgb(0x55, 0x00, 0x00, 0x00)),
+            StrokeThickness = 5.2,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            RenderTransform = new TranslateTransform(0.5, 0.7)
+        });
+        host.Children.Add(new WpfPath
+        {
+            Data = CandyCaneGeometry(),
+            Stroke = Brushes.White,
+            StrokeThickness = 4.4,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round
+        });
+        host.Children.Add(new WpfPath
+        {
+            Data = CandyCaneGeometry(),
+            Stroke = ThemePalette.Brush(stripe),
+            StrokeThickness = 4.4,
+            StrokeStartLineCap = PenLineCap.Flat,
+            StrokeEndLineCap = PenLineCap.Flat,
+            StrokeDashArray = [2.6, 2.6],
+            StrokeDashCap = PenLineCap.Flat
+        });
+        return host;
+    }
+
+    private static Geometry CandyCaneGeometry()
+    {
+        var figure = new PathFigure { StartPoint = new Point(9.4, 25.8), IsClosed = false };
+        figure.Segments.Add(new LineSegment(new Point(9.4, 9.0), true));
+        figure.Segments.Add(new ArcSegment(new Point(4.0, 9.0), new Size(2.7, 2.7), 0.0, false, SweepDirection.Counterclockwise, true));
+        figure.Segments.Add(new LineSegment(new Point(4.0, 11.7), true));
+        return new PathGeometry([figure]);
     }
 
     private static Grid BuildClothespin(bool pinned)
@@ -1923,10 +2049,31 @@ public static class PaperCardView
         LineTheme.Minimal => isDark ? Color.FromRgb(0x99, 0x99, 0x99) : Color.FromRgb(0x8C, 0x8C, 0x8C),
         LineTheme.Neon => Color.FromRgb(0x33, 0xF2, 0xFF),
         LineTheme.Washi => Color.FromRgb(0xD9, 0x40, 0x40),
+        LineTheme.Christmas => Color.FromRgb(0x0D, 0x4D, 0x26),
         _ => ThemePalette.RopeMain(isDark)
     };
 
-    private static QuadraticBezierSegment DrawRope(Canvas canvas, double width, bool isDark, LineTheme theme, double sagScale)
+    private static Point FairyBulbPoint(double width, double t, double sagScale)
+    {
+        double top = ScreenPlacement.RopeTop;
+        double controlY = top + 2.0 * ScreenPlacement.RopeSag(width) * sagScale;
+        double u = 1.0 - t;
+        double x = u * u * -20.0 + 2.0 * u * t * (width / 2.0) + t * t * (width + 20.0);
+        double y = u * u * top + 2.0 * u * t * controlY + t * t * top + 4.0;
+        return new Point(x, y);
+    }
+
+    private static void PositionFairyBulb(FairyBulbHandle bulb, Point point)
+    {
+        Canvas.SetLeft(bulb.Glow, point.X - 5.6);
+        Canvas.SetTop(bulb.Glow, point.Y - 4.0);
+        Canvas.SetLeft(bulb.Bulb, point.X - 2.6);
+        Canvas.SetTop(bulb.Bulb, point.Y - 1.0);
+        Canvas.SetLeft(bulb.Cap, point.X - 1.5);
+        Canvas.SetTop(bulb.Cap, point.Y - 2.5);
+    }
+
+    private static (QuadraticBezierSegment Curve, IReadOnlyList<FairyBulbHandle> FairyBulbs) DrawRope(Canvas canvas, double width, bool isDark, LineTheme theme, double sagScale)
     {
         double top = ScreenPlacement.RopeTop;
         double controlY = top + 2.0 * ScreenPlacement.RopeSag(width) * sagScale;
@@ -1958,7 +2105,7 @@ public static class PaperCardView
                     OpacityMask = maskBrush,
                     IsHitTestVisible = false
                 });
-                return bezier;
+                return (bezier, []);
 
             case LineTheme.Skeuo:
                 canvas.Children.Add(new WpfPath
@@ -1987,7 +2134,7 @@ public static class PaperCardView
                     OpacityMask = maskBrush,
                     IsHitTestVisible = false
                 });
-                return bezier;
+                return (bezier, []);
 
             case LineTheme.Minimal:
                 canvas.Children.Add(new WpfPath
@@ -1998,7 +2145,7 @@ public static class PaperCardView
                     OpacityMask = maskBrush,
                     IsHitTestVisible = false
                 });
-                return bezier;
+                return (bezier, []);
 
             case LineTheme.Neon:
                 canvas.Children.Add(new WpfPath
@@ -2018,7 +2165,7 @@ public static class PaperCardView
                     OpacityMask = maskBrush,
                     IsHitTestVisible = false
                 });
-                return bezier;
+                return (bezier, []);
 
             case LineTheme.Washi:
                 canvas.Children.Add(new WpfPath
@@ -2038,7 +2185,80 @@ public static class PaperCardView
                     OpacityMask = maskBrush,
                     IsHitTestVisible = false
                 });
-                return bezier;
+                return (bezier, []);
+
+            case LineTheme.Christmas:
+            {
+                canvas.Children.Add(new WpfPath
+                {
+                    Data = geom,
+                    Stroke = ThemePalette.Brush(Color.FromArgb(0x45, 0x00, 0x00, 0x00)),
+                    StrokeThickness = 5.0,
+                    OpacityMask = maskBrush,
+                    IsHitTestVisible = false,
+                    Effect = new BlurEffect { Radius = 1.5 },
+                    Margin = new Thickness(0, 1.5, 0, 0)
+                });
+                canvas.Children.Add(new WpfPath
+                {
+                    Data = geom,
+                    Stroke = ThemePalette.Brush(Color.FromRgb(0x0D, 0x4D, 0x26)),
+                    StrokeThickness = 4.5,
+                    OpacityMask = maskBrush,
+                    IsHitTestVisible = false
+                });
+                canvas.Children.Add(new WpfPath
+                {
+                    Data = geom,
+                    Stroke = ThemePalette.Brush(Color.FromRgb(0x33, 0x94, 0x4D)),
+                    StrokeThickness = 4.5,
+                    StrokeDashArray = [5.0, 7.0],
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round,
+                    OpacityMask = maskBrush,
+                    IsHitTestVisible = false
+                });
+
+                var bulbs = new List<FairyBulbHandle>();
+                int count = Math.Max(2, (int)(width / 46.0));
+                for (int i = 0; i <= count; i++)
+                {
+                    double t = i / (double)count;
+                    var color = FairyBulbColors[i % FairyBulbColors.Length];
+                    var glow = new Ellipse
+                    {
+                        Width = 11.2,
+                        Height = 13.0,
+                        Fill = ThemePalette.Brush(color),
+                        Opacity = 0.28,
+                        IsHitTestVisible = false
+                    };
+                    var bulb = new Ellipse
+                    {
+                        Width = 5.2,
+                        Height = 7.0,
+                        Fill = ThemePalette.Brush(color),
+                        IsHitTestVisible = false
+                    };
+                    var cap = new Rectangle
+                    {
+                        Width = 3.0,
+                        Height = 2.0,
+                        Fill = ThemePalette.Brush(Color.FromRgb(0x4D, 0x4D, 0x4D)),
+                        IsHitTestVisible = false
+                    };
+                    var handle = new FairyBulbHandle(i, t, color, glow, bulb, cap);
+                    PositionFairyBulb(handle, FairyBulbPoint(width, t, sagScale));
+                    Panel.SetZIndex(glow, 1);
+                    Panel.SetZIndex(bulb, 1);
+                    Panel.SetZIndex(cap, 1);
+                    canvas.Children.Add(glow);
+                    canvas.Children.Add(bulb);
+                    canvas.Children.Add(cap);
+                    bulbs.Add(handle);
+                }
+                return (bezier, bulbs);
+            }
 
             default:
                 canvas.Children.Add(new WpfPath
@@ -2067,7 +2287,7 @@ public static class PaperCardView
                     OpacityMask = maskBrush,
                     IsHitTestVisible = false
                 });
-                return bezier;
+                return (bezier, []);
         }
     }
 
