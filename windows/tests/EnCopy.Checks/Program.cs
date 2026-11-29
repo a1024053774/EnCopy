@@ -1440,6 +1440,16 @@ public static class Program
     private static void TestHeldZoomDragAndTakeDownNeighbours()
     {
         var zoom = new HoverZoomState();
+        Check(HoverZoomController.CanOpen(isSummoned: true, zoomOnHoverEnabled: true, interactionHoldActive: false, basketOpen: false),
+            "Alt+C summoned rope permits hover zoom when setting is on");
+        Check(!HoverZoomController.CanOpen(isSummoned: false, zoomOnHoverEnabled: true, interactionHoldActive: false, basketOpen: false),
+            "unsummoned/tucked rope does not open hover zoom");
+        Check(!HoverZoomController.CanOpen(isSummoned: true, zoomOnHoverEnabled: false, interactionHoldActive: false, basketOpen: false),
+            "ZoomOnHover setting off suppresses hover zoom");
+        Check(!HoverZoomController.CanOpen(isSummoned: true, zoomOnHoverEnabled: true, interactionHoldActive: true, basketOpen: false),
+            "held/interaction card suppresses hover zoom");
+        Check(!HoverZoomController.CanOpen(isSummoned: true, zoomOnHoverEnabled: true, interactionHoldActive: false, basketOpen: true),
+            "open basket suppresses hover zoom so it never covers the list");
         var t0 = new DateTime(2026, 11, 26, 12, 0, 0, DateTimeKind.Utc);
         Check(zoom.Update("a.png", t0) is null, "Hover zoom waits before opening");
         Check(zoom.Update("a.png", t0.AddMilliseconds(360)) == "a.png", "Hover zoom opens after 350ms");

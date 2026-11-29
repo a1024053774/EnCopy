@@ -88,6 +88,9 @@ public sealed class HoverZoomController : IDisposable
 
     public HoverZoomState State { get; } = new();
 
+    public static bool CanOpen(bool isSummoned, bool zoomOnHoverEnabled, bool interactionHoldActive, bool basketOpen) =>
+        isSummoned && zoomOnHoverEnabled && !interactionHoldActive && !basketOpen;
+
     public static double ComputeZoomWindowTopDip(
         double workTopDip,
         double panelContentBottomDip,
