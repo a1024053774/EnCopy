@@ -197,5 +197,10 @@
   "EnCopy will quit and open again.": "EnCopy will quit and open again.",
   "Couldn't reach GitHub": "Couldn't reach GitHub",
   "EnCopy wasn't updated": "EnCopy wasn't updated",
-  "This copy is unchanged. You can download the new version from the releases page.": "This copy is unchanged. You can download the new version from the releases page."
+  "This copy is unchanged. You can download the new version from the releases page.": "This copy is unchanged. You can download the new version from the releases page.",
+  "Appearance": "Appearance",
+  "Size": "Size",
+  "Small": "Small",
+  "Medium": "Medium",
+  "Large": "Large"
 }

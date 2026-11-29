@@ -279,7 +279,7 @@ public static class PaperCardView
 
                 cardVisual.Tag = fullPath;
 
-                const double hostWidth = ScreenPlacement.CardWidth + 16;
+                double hostWidth = ScreenPlacement.CardWidth + 16;
                 Canvas.SetLeft(cardVisual, cx - hostWidth / 2.0);
                 Canvas.SetTop(cardVisual, Math.Max(0.0, ropeY - 11.0));
                 Panel.SetZIndex(cardVisual, i < pinnedInShown ? 25 : (isPicked ? 20 : 2));

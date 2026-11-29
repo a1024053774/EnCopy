@@ -197,5 +197,10 @@
   "EnCopy will quit and open again.": "EnCopy 会退出并重新打开。",
   "Couldn't reach GitHub": "连不上 GitHub",
   "EnCopy wasn't updated": "EnCopy 没有更新",
-  "This copy is unchanged. You can download the new version from the releases page.": "当前这份没有改动。你可以去发布页手动下载新版本。"
+  "This copy is unchanged. You can download the new version from the releases page.": "当前这份没有改动。你可以去发布页手动下载新版本。",
+  "Appearance": "外观",
+  "Size": "大小",
+  "Small": "小",
+  "Medium": "中",
+  "Large": "大"
 }

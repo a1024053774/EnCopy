@@ -18,11 +18,22 @@ public readonly record struct DipRect(double Left, double Top, double Width, dou
 /// </summary>
 public static class ScreenPlacement
 {
-    public const double CardWidth = 148.0;
-    public const double CardHeight = 108.0;
-    public const double CardSpacing = 172.0;
+    private static double _lineScale = 1.0;
+    public static double CardWidth => 148.0 * _lineScale;
+    public static double CardHeight => 108.0 * _lineScale;
+    public static double CardSpacing => 172.0 * _lineScale;
     public const double RopeTop = 10.0;
-    public const double LineBandHeight = 208.0;
+    public static double LineBandHeight => 208.0 * _lineScale;
+
+    public static void SetLineSize(string? size)
+    {
+        _lineScale = size switch
+        {
+            "small" => 0.8,
+            "large" => 1.35,
+            _ => 1.0
+        };
+    }
 
     // Verified 2026-11-26 on live dual-monitor desktop with 100% primary + 125% secondary DPI:
     // LinePanel landed cleanly at secondary top edge (evidence/T-059/mixed-dpi-secondary-placement.png); higher secondary DPI scales (>=175%/200%) remain covered by unit math.

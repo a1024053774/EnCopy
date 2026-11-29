@@ -1901,7 +1901,7 @@ public static class Program
 
             var outDir = previewDir ?? Path.Combine(FindRepoRoot(), "evidence", "T-061");
             Directory.CreateDirectory(outDir);
-            for (int tab = 0; tab < 5; tab++)
+            for (int tab = 0; tab < 6; tab++)
             {
                 settingsWin.SelectTab(tab);
                 settingsWin.RenderOffscreen(610, 640);
@@ -1911,9 +1911,19 @@ public static class Program
             settings.SetActiveTheme(LineTheme.Neon);
             line.Theme = LineTheme.Neon;
             settingsStore.Save(settings);
-            settingsWin.SelectTab(3);
+            settingsWin.SelectTab(1);
             settingsWin.RenderOffscreen(610, 640);
             SaveVisualPng(settingsWin, 610, 640, Path.Combine(outDir, "00-offscreen-settings-neon.png"));
+            Check(VisualContainsText(settingsWin, Localization.L("Theme")) && VisualContainsText(settingsWin, Localization.L("Size")) && VisualContainsText(settingsWin, Localization.L("Zoom on hover")),
+                "Appearance tab contains theme cards, size, source-app and zoom controls");
+            settingsWin.SelectTab(4);
+            settingsWin.RenderOffscreen(610, 640);
+            Check(!VisualContainsText(settingsWin, Localization.L("Zoom on hover")) && !VisualContainsText(settingsWin, Localization.L("Theme")),
+                "The line tab no longer contains appearance controls");
+            settingsWin.SelectTab(5);
+            settingsWin.RenderOffscreen(610, 640);
+            Check(VisualContainsText(settingsWin, Localization.L("Originals may use up to")) && VisualContainsText(settingsWin, Localization.L("All on this PC")),
+                "Keeping tab starts with originals cap and uses PC wording");
 
             cleanupWin.RenderOffscreen(530, 650);
             SaveVisualPng(cleanupWin, 530, 650, Path.Combine(outDir, "00-offscreen-cleanup.png"));
@@ -1921,6 +1931,15 @@ public static class Program
             var reloadedSettings = settingsStore.Load();
             Check(reloadedSettings.GetActiveTheme() == LineTheme.Neon && reloadedSettings.ImagesEnabled,
                 "SettingsWindow changes persist across SettingsStore reload");
+            reloadedSettings.LineSize = "small";
+            Check(reloadedSettings.NormalizedLineSize == "small", "small line size persists as a valid choice");
+            ScreenPlacement.SetLineSize("small");
+            double smallWidth = ScreenPlacement.CardWidth;
+            ScreenPlacement.SetLineSize("large");
+            double largeWidth = ScreenPlacement.CardWidth;
+            ScreenPlacement.SetLineSize("medium");
+            Check(smallWidth < ScreenPlacement.CardWidth && largeWidth > ScreenPlacement.CardWidth,
+                $"line size scale changes card geometry (small={smallWidth}, medium={ScreenPlacement.CardWidth}, large={largeWidth})");
 
             settingsWin.Close();
             cleanupWin.Close();
@@ -2065,7 +2084,7 @@ public static class Program
             var testSettings = new AppSettings { ImagesEnabled = true };
             var dummyCallbacks = new SettingsCallbacks(() => { }, a => a(), () => { }, () => { }, () => { });
             var winMissingZh = new SettingsWindow(testSettings, line, dummyCallbacks, ocrStatus: statusEnOnly);
-            winMissingZh.SelectTab(1);
+            winMissingZh.SelectTab(2);
             winMissingZh.RenderOffscreen(610, 680);
             SaveVisualPng(winMissingZh, 610, 680, Path.Combine(outDir, "00-offscreen-settings-ocr-missing-zh.png"));
             Check(VisualContainsText(winMissingZh, "未安装简体中文图片识字语言包"),
@@ -2073,7 +2092,7 @@ public static class Program
             winMissingZh.Close();
 
             var winWithZh = new SettingsWindow(testSettings, line, dummyCallbacks, ocrStatus: statusWithZh);
-            winWithZh.SelectTab(1);
+            winWithZh.SelectTab(2);
             winWithZh.RenderOffscreen(610, 680);
             Check(!VisualContainsText(winWithZh, "未安装简体中文图片识字语言包"),
                 "Settings Recording tab must NOT display missing-pack prompt when zh-Hans-CN is installed");
@@ -2618,7 +2637,7 @@ public static class Program
                 settings,
                 line,
                 new SettingsCallbacks(() => { }, a => a(), () => { }, () => { }, () => { }));
-            settingsWin.SelectTab(2);
+            settingsWin.SelectTab(3);
             settingsWin.RenderOffscreen(610, 680);
             SaveVisualPng(settingsWin, 610, 680, Path.Combine(outDir, "00-offscreen-settings-screenshots.png"));
             Check(VisualContainsText(settingsWin, "WatchA") && VisualContainsText(settingsWin, "WatchC"),
