@@ -277,6 +277,12 @@ public partial class LinePanel : Window
         _getZoomOnHover = getZoomOnHover;
 
         _motion.FrameUpdated += ApplyMotionFrame;
+        VideoThumbnailCache.Changed += path =>
+        {
+            if (!Dispatcher.CheckAccess()) Dispatcher.BeginInvoke(new Action(() => RenderAll()));
+            else RenderAll();
+        };
+
 
         _copiedResetTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1100) };
         _copiedResetTimer.Tick += (_, _) =>
@@ -786,7 +792,7 @@ public partial class LinePanel : Window
             OnMouseClick: (note, clicks, extend) => _clickCoordinator.HandleClick(note, clicks, extend),
             OnHoverChanged: note => _hoveredCard = note,
             OnStartDrag: StartCardDragOut,
-            OnLongPress: TryOpenMarkup,
+            OnLongPress: TryOpenEdit,
             OnDiscardCross: DiscardSingleCardWithFall,
             OnHangBackHeld: note => _heldManager?.HangBack(note.FilePath),
             BuildContextMenu: BuildCardContextMenu);
@@ -940,10 +946,35 @@ public partial class LinePanel : Window
         }
     }
 
-    private void TryOpenMarkup(Note note)
+    private void TryOpenEdit(Note note)
     {
-        if (MarkupEditBoundary.ActionForPath(note.FilePath) != MarkupEditAction.Markup || !File.Exists(note.FilePath)) return;
-        OpenMarkup(note.FilePath);
+        if (!File.Exists(note.FilePath)) return;
+        switch (MarkupEditBoundary.ActionForPath(note.FilePath))
+        {
+            case MarkupEditAction.Markup:
+                OpenMarkup(note.FilePath);
+                break;
+            case MarkupEditAction.Trim:
+                OpenTrim(note.FilePath);
+                break;
+            case MarkupEditAction.Open:
+                Process.Start(new ProcessStartInfo { FileName = note.FilePath, UseShellExecute = true });
+                break;
+            default:
+                OpenQuickLook(note, useBasket: false);
+                break;
+        }
+    }
+
+    private void OpenTrim(string path)
+    {
+        if (ShouldPromoteForQuickLook(IsVisible, _isPinnedBySummon)) PromoteToInteractiveSummon();
+        var window = new TrimWindow(path);
+        window.ShowDialog();
+        if (window.Saved)
+        {
+            _onMarkupSaved?.Invoke(Path.GetFullPath(path));
+        }
     }
 
     private void OpenMarkup(string path)
@@ -1021,6 +1052,14 @@ public partial class LinePanel : Window
                 {
                     _line.PickCard(note, extendSelection: false);
                     OpenMarkup(note.FilePath);
+                });
+            }
+            if (MarkupEditBoundary.ActionForPath(note.FilePath) == MarkupEditAction.Trim)
+            {
+                AddMenuItem(menu, Localization.L("Trim"), () =>
+                {
+                    _line.PickCard(note, extendSelection: false);
+                    OpenTrim(note.FilePath);
                 });
             }
         }
@@ -1274,6 +1313,14 @@ public partial class LinePanel : Window
                     {
                         _line.SelectBasketRow(row.Note);
                         OpenMarkup(row.Note.FilePath);
+                    });
+                }
+                if (MarkupEditBoundary.ActionForPath(row.Note.FilePath) == MarkupEditAction.Trim)
+                {
+                    AddMenuItem(quickLookMenu, Localization.L("Trim"), () =>
+                    {
+                        _line.SelectBasketRow(row.Note);
+                        OpenTrim(row.Note.FilePath);
                     });
                 }
                 wrapper.ContextMenu = quickLookMenu;
