@@ -169,5 +169,16 @@
   "Quick Look keyboard hint": "←/→ switch · Ctrl+Y, Esc or Enter close",
   "Folder": "Folder",
   "This item is missing": "This item is missing",
-  "The file could not be opened": "The file could not be opened"
+  "The file could not be opened": "The file could not be opened",
+  "Markup": "Markup",
+  "Brush": "Brush",
+  "Highlighter": "Highlighter",
+  "Rectangle": "Rectangle",
+  "Ellipse": "Ellipse",
+  "Arrow": "Arrow",
+  "Mosaic": "Mosaic",
+  "Crop": "Crop",
+  "Undo": "Undo",
+  "Redo": "Redo",
+  "Done and Save": "Done and Save"
 }

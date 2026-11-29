@@ -220,6 +220,7 @@ public partial class LinePanel : Window
     private bool _scrollBasketToPicked = true;
     private Border? _pickedBasketRowBorder;
     private QuickLookWindow? _quickLookWindow;
+    private Action<string>? _onMarkupSaved;
 
     public bool IsSummoned => IsVisible && !_isTucking;
     public MotionEngine MotionForTest => _motion;
@@ -260,7 +261,8 @@ public partial class LinePanel : Window
         HeldWindowManager? heldManager = null,
         WindowsShareService? shareService = null,
         Func<bool>? getZoomOnHover = null,
-        Action? onRequestOpenCleanup = null)
+        Action? onRequestOpenCleanup = null,
+        Action<string>? onMarkupSaved = null)
     {
         InitializeComponent();
         _line = line;
@@ -269,6 +271,7 @@ public partial class LinePanel : Window
         _onVisibilityChanged = onVisibilityChanged;
         _onRequestChangeShortcut = onRequestChangeShortcut;
         _onRequestOpenCleanup = onRequestOpenCleanup;
+        _onMarkupSaved = onMarkupSaved;
         _heldManager = heldManager;
         _shareService = shareService;
         _getZoomOnHover = getZoomOnHover;
@@ -783,6 +786,7 @@ public partial class LinePanel : Window
             OnMouseClick: (note, clicks, extend) => _clickCoordinator.HandleClick(note, clicks, extend),
             OnHoverChanged: note => _hoveredCard = note,
             OnStartDrag: StartCardDragOut,
+            OnLongPress: TryOpenMarkup,
             OnDiscardCross: DiscardSingleCardWithFall,
             OnHangBackHeld: note => _heldManager?.HangBack(note.FilePath),
             BuildContextMenu: BuildCardContextMenu);
@@ -936,6 +940,23 @@ public partial class LinePanel : Window
         }
     }
 
+    private void TryOpenMarkup(Note note)
+    {
+        if (MarkupEditBoundary.ActionForPath(note.FilePath) != MarkupEditAction.Markup || !File.Exists(note.FilePath)) return;
+        OpenMarkup(note.FilePath);
+    }
+
+    private void OpenMarkup(string path)
+    {
+        if (ShouldPromoteForQuickLook(IsVisible, _isPinnedBySummon)) PromoteToInteractiveSummon();
+        var window = new MarkupWindow(path);
+        window.ShowDialog();
+        if (window.Saved)
+        {
+            _onMarkupSaved?.Invoke(Path.GetFullPath(path));
+        }
+    }
+
     private ContextMenu BuildCardContextMenu(Note note, UIElement cardVisual)
     {
         _clickCoordinator.Cancel();
@@ -994,6 +1015,14 @@ public partial class LinePanel : Window
                 _line.PickCard(note, extendSelection: false);
                 OpenQuickLook(note, useBasket: false);
             });
+            if (MarkupEditBoundary.ActionForPath(note.FilePath) == MarkupEditAction.Markup)
+            {
+                AddMenuItem(menu, Localization.L("Markup"), () =>
+                {
+                    _line.PickCard(note, extendSelection: false);
+                    OpenMarkup(note.FilePath);
+                });
+            }
         }
 
         if (!multi && note.Link is { } uri)
@@ -1239,6 +1268,14 @@ public partial class LinePanel : Window
                     _line.SelectBasketRow(row.Note);
                     OpenQuickLook(row.Note, useBasket: true);
                 });
+                if (MarkupEditBoundary.ActionForPath(row.Note.FilePath) == MarkupEditAction.Markup)
+                {
+                    AddMenuItem(quickLookMenu, Localization.L("Markup"), () =>
+                    {
+                        _line.SelectBasketRow(row.Note);
+                        OpenMarkup(row.Note.FilePath);
+                    });
+                }
                 wrapper.ContextMenu = quickLookMenu;
                 if (rowPicked)
                 {

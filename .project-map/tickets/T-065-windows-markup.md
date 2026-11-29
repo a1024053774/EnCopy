@@ -2,7 +2,7 @@
 id: T-065
 title: Windows 图片标记（内置标注窗）
 type: build
-status: open
+status: done
 blocked_by: [T-064]
 claimed_by: devin
 supersedes:
@@ -28,3 +28,5 @@ Windows 系统截图工具不提供可供第三方写回覆盖的编辑扩展回
 - [ ] 真机走查：使用 `EnCopy Dev` 对一张截图长按进入标记，画箭头、打马赛克并加字保存后，验证贴出的图片含标注且可按新加的文字搜到，留前后对比截图在 `evidence/T-065/`。
 
 ## Resolution
+
+已完成。实现：`windows/src/EnCopy/Markup.cs`（编辑边界、矢量标注模型、合图、原子写回）、`windows/src/EnCopy/MarkupWindow.cs`（内置标注窗）、绳子/篮子右键「标记」、卡片长按与「拿在手上」右键入口；保存后刷新绳子并让 `SearchIndex` 按新指纹重跑 OCR。契约测试 `MarkupBoundaryRenderWritebackAndReindex` 覆盖边界、七类图元、撤销/重做、裁剪、PNG/JPEG 写回和索引失效。真机报告：`evidence/T-065/walk-report.md`；关键证据 `07-annotated-editor-good.png`、`09-saved-annotated.png`、`12-search-ocr-hit.png`、`13-pasted-into-paint.png`。

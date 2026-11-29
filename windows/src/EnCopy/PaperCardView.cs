@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using WpfPath = System.Windows.Shapes.Path;
 
 namespace EnCopy;
@@ -80,6 +81,7 @@ public sealed record CardInteractionCallbacks(
     Action<Note, int, bool> OnMouseClick,
     Action<Note?>? OnHoverChanged = null,
     Action<Note, UIElement>? OnStartDrag = null,
+    Action<Note>? OnLongPress = null,
     Action<Note, UIElement>? OnDiscardCross = null,
     Action<Note>? OnHangBackHeld = null,
     Func<Note, UIElement, ContextMenu>? BuildContextMenu = null);
@@ -726,6 +728,13 @@ public static class PaperCardView
         Point? dragOrigin = null;
         bool dragInitiated = false;
 
+        DispatcherTimer? longPressTimer = null;
+        void StopLongPress()
+        {
+            longPressTimer?.Stop();
+            longPressTimer = null;
+        }
+
         cardSurface.MouseLeftButtonDown += (_, e) =>
         {
             e.Handled = true;
@@ -734,6 +743,7 @@ public static class PaperCardView
                 callbacks.OnHangBackHeld?.Invoke(note);
                 return;
             }
+            cardSurface.Opacity = 0.78;
             bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
             if (shift || e.ClickCount >= 2)
             {
@@ -744,6 +754,26 @@ public static class PaperCardView
             dragOrigin = e.GetPosition(host);
             dragInitiated = false;
             callbacks.OnMouseClick(note, 1, false);
+            if (callbacks.OnLongPress is not null)
+            {
+                StopLongPress();
+                longPressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+                var captured = note;
+                longPressTimer.Tick += (_, _) =>
+                {
+                    StopLongPress();
+                    dragOrigin = null;
+                    dragInitiated = true;
+                    callbacks.OnLongPress.Invoke(captured);
+                };
+                longPressTimer.Start();
+            }
+        };
+
+        cardSurface.MouseLeave += (_, _) =>
+        {
+            cardSurface.Opacity = 1.0;
+            StopLongPress();
         };
 
         cardSurface.MouseMove += (_, e) =>
@@ -752,6 +782,7 @@ public static class PaperCardView
             if (e.LeftButton != MouseButtonState.Pressed)
             {
                 dragOrigin = null;
+                StopLongPress();
                 return;
             }
             var cur = e.GetPosition(host);
@@ -761,6 +792,7 @@ public static class PaperCardView
             {
                 dragInitiated = true;
                 dragOrigin = null;
+                StopLongPress();
                 callbacks.OnStartDrag?.Invoke(note, host);
             }
         };
@@ -769,6 +801,8 @@ public static class PaperCardView
         {
             dragOrigin = null;
             dragInitiated = false;
+            cardSurface.Opacity = 1.0;
+            StopLongPress();
         };
 
         if (!isHeld && callbacks.BuildContextMenu is not null)
@@ -776,6 +810,7 @@ public static class PaperCardView
             cardSurface.MouseRightButtonUp += (_, e) =>
             {
                 e.Handled = true;
+                StopLongPress();
                 var menu = callbacks.BuildContextMenu(note, host);
                 menu.PlacementTarget = cardSurface;
                 menu.IsOpen = true;
