@@ -4,7 +4,7 @@ title: Windows 图片标记（内置标注窗）
 type: build
 status: open
 blocked_by: [T-064]
-claimed_by:
+claimed_by: devin
 supersedes:
 ---
 
