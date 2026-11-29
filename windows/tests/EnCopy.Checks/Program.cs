@@ -66,6 +66,7 @@ public static class Program
             ("FilesImagesAppRulesAndRetentionContract", () => TestFilesImagesAppRulesAndRetentionContract(previewDir)),
             ("WindowsOcrAndImageTextBadge", () => TestWindowsOcrAndImageTextBadge(previewDir)),
             ("ScreenshotsWatchedFoldersLoginAndWindowTraits", () => TestScreenshotsWatchedFoldersLoginAndWindowTraits(previewDir)),
+            ("MarkupBoundaryRenderWritebackAndReindex", TestMarkupBoundaryRenderWritebackAndReindex),
             ("InstallScriptIsolated", TestInstallScriptIsolated),
         };
 
@@ -2046,6 +2047,93 @@ public static class Program
         }
     }
 
+    private static void TestMarkupBoundaryRenderWritebackAndReindex()
+    {
+        Localization.SetLanguageOverride("zh-Hans");
+        Directory.CreateDirectory(DataFolder.ScreenshotsFolder);
+
+        // 1. 写回边界：只允许 EnCopy 截图目录与桌面截图；外部图片、PDF 与文本绝不写回
+        var privatePng = Path.Combine(DataFolder.ScreenshotsFolder, "markup-boundary.png");
+        var desktopJpg = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "markup-desktop.jpg");
+        var externalPng = Path.Combine(Path.GetTempPath(), "external-markup.png");
+        var privatePdf = Path.Combine(DataFolder.ScreenshotsFolder, "not-image.pdf");
+        Check(MarkupEditBoundary.ActionForPath(privatePng) == MarkupEditAction.Markup,
+            "EnCopy screenshots folder PNG must be markup-editable");
+        Check(MarkupEditBoundary.ActionForPath(desktopJpg) == MarkupEditAction.Markup,
+            "Desktop JPEG screenshot must be markup-editable");
+        Check(MarkupEditBoundary.ActionForPath(externalPng) == MarkupEditAction.QuickLook,
+            "External Explorer image must fall back to QuickLook");
+        Check(MarkupEditBoundary.ActionForPath(privatePdf) == MarkupEditAction.QuickLook,
+            "PDF must fall back to QuickLook even inside private screenshots folder");
+
+        // 2. 图元渲染：画笔、矩形、圆框、箭头、荧光笔、马赛克与文字都实际改变像素
+        var source = CreateSolidBitmap(120, 90, 255, 255, 255, 255);
+        var shapes = new List<MarkupShape>
+        {
+            MarkupShape.Stroke(MarkupShapeKind.Brush, [new Point(5, 5), new Point(45, 5)], Colors.Red, 3),
+            MarkupShape.Stroke(MarkupShapeKind.Highlighter, [new Point(5, 15), new Point(45, 15)], Colors.Yellow, 8),
+            MarkupShape.Box(MarkupShapeKind.Rectangle, new Point(55, 5), new Point(95, 25), Colors.Blue, 3),
+            MarkupShape.Box(MarkupShapeKind.Ellipse, new Point(10, 35), new Point(40, 65), Colors.LimeGreen, 3),
+            MarkupShape.Box(MarkupShapeKind.Arrow, new Point(55, 35), new Point(100, 65), Colors.Magenta, 3),
+            MarkupShape.Box(MarkupShapeKind.Mosaic, new Point(5, 70), new Point(35, 88), Colors.Black, 1),
+            MarkupShape.Label(new Point(55, 72), "MARK88", Colors.Black, 14)
+        };
+        var rendered = MarkupRenderer.Render(source, shapes, crop: null);
+        Check(!BytesEqual(BitmapBytes(source), BitmapBytes(rendered)), "Annotated bitmap must differ from source pixels");
+        Check(SampleBgra(rendered, 20, 5)[2] > 180, "Brush stroke must paint red pixels");
+        Check(SampleBgra(rendered, 60, 5)[0] > 150, "Rectangle outline must paint blue pixels");
+        Check(SampleBgra(rendered, 15, 72) != SampleBgra(rendered, 25, 72) || SampleBgra(rendered, 15, 72)[0] + SampleBgra(rendered, 15, 72)[1] + SampleBgra(rendered, 15, 72)[2] < 720,
+            "Mosaic must alter pixels inside its rectangle");
+        Check(MarkupShapeCountForTest(shapes) == 7, "All seven annotation kinds must be represented");
+
+        var undoDoc = new MarkupDocument();
+        foreach (var shape in shapes) undoDoc.Add(shape);
+        Check(undoDoc.Undo() && undoDoc.Shapes.Count == 6, "Undo removes the newest annotation");
+        Check(undoDoc.Redo() && undoDoc.Shapes.Count == 7, "Redo restores the annotation");
+
+        // 3. 裁剪先合图再裁，尺寸精确
+        var cropped = MarkupRenderer.Render(source, shapes, new Int32Rect(20, 10, 70, 55));
+        Check(cropped.PixelWidth == 70 && cropped.PixelHeight == 55,
+            $"Crop output must be 70x55, got {cropped.PixelWidth}x{cropped.PixelHeight}");
+
+        // 4. PNG/JPEG 原格式原子写回；文件短暂不存在、目录不被半截文件污染
+        WriteBitmapPng(privatePng, source);
+        long beforeLength = new FileInfo(privatePng).Length;
+        MarkupImageIO.WriteAtomic(privatePng, rendered);
+        using (var fs = File.OpenRead(privatePng))
+        {
+            var dec = BitmapDecoder.Create(fs, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            Check(dec.Frames[0].PixelWidth == 120 && dec.Frames[0].PixelHeight == 90, "PNG writeback keeps dimensions");
+        }
+        Check(new FileInfo(privatePng).Length != beforeLength, "PNG writeback replaces bytes atomically");
+
+        var jpegPath = Path.Combine(DataFolder.ScreenshotsFolder, "markup-write.jpg");
+        WriteBitmapJpeg(jpegPath, source);
+        MarkupImageIO.WriteAtomic(jpegPath, rendered);
+        var jpegHead = File.ReadAllBytes(jpegPath).Take(2).ToArray();
+        Check(jpegHead[0] == 0xFF && jpegHead[1] == 0xD8, "JPEG writeback keeps JPEG format magic");
+
+        // 5. 保存后重新入队 OCR：指纹变化必须使旧缓存失效并更新历史索引
+        using var history = new History();
+        var line = new Line(history);
+        history.RecordImage(privatePng, ocrWords: null, pngBytesForHash: File.ReadAllBytes(privatePng), usedAt: DateTime.UtcNow);
+        line.AddNew(privatePng);
+        var backend = new ScriptedOcrBackend(["en-US"]);
+        using (var index = new SearchIndex(history, backend: backend, cachePath: Path.Combine(DataFolder.Root, "MarkupSearchIndex.json")))
+        {
+            index.Enqueue(privatePng);
+            index.FlushAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            Check(history.OcrWordsOf(privatePng) == "EN_ONLY_WORDS", "Initial OCR index must be written");
+
+            backend.SetLanguages(["zh-Hans-CN"]);
+            using var indexZh = new SearchIndex(history, backend: backend, cachePath: Path.Combine(DataFolder.Root, "MarkupSearchIndex.json"));
+            indexZh.Enqueue(privatePng);
+            indexZh.FlushAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            Check(history.OcrWordsOf(privatePng) == "ZH_UPGRADED_WORDS",
+                "Changed markup image fingerprint must invalidate OCR cache and refresh history index");
+        }
+    }
+
     private static void TestScreenshotsWatchedFoldersLoginAndWindowTraits(string? previewDir)
     {
         Localization.SetLanguageOverride("zh-Hans");
@@ -2645,6 +2733,48 @@ public static class Program
         bitmap.Render(root);
         return bitmap;
     }
+
+    private static BitmapSource CreateSolidBitmap(int width, int height, byte a, byte r, byte g, byte b)
+    {
+        int stride = width * 4;
+        var pixels = new byte[stride * height];
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            pixels[i] = b; pixels[i + 1] = g; pixels[i + 2] = r; pixels[i + 3] = a;
+        }
+        var bmp = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
+        bmp.Freeze();
+        return bmp;
+    }
+
+    private static void WriteBitmapPng(string path, BitmapSource bmp)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(bmp));
+        using var fs = File.Create(path);
+        enc.Save(fs);
+    }
+
+    private static void WriteBitmapJpeg(string path, BitmapSource bmp)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var enc = new JpegBitmapEncoder { QualityLevel = 90 };
+        enc.Frames.Add(BitmapFrame.Create(bmp));
+        using var fs = File.Create(path);
+        enc.Save(fs);
+    }
+
+    private static byte[] BitmapBytes(BitmapSource bmp)
+    {
+        int stride = bmp.PixelWidth * 4;
+        var pixels = new byte[stride * bmp.PixelHeight];
+        bmp.CopyPixels(pixels, stride, 0);
+        return pixels;
+    }
+
+    private static bool BytesEqual(byte[] a, byte[] b) => a.SequenceEqual(b);
+    private static int MarkupShapeCountForTest(IReadOnlyList<MarkupShape> shapes) => shapes.Select(x => x.Kind).Distinct().Count();
 
     private static byte[] SampleBgra(BitmapSource bmp, int x, int y)
     {

@@ -169,5 +169,16 @@
   "Quick Look keyboard hint": "←/→ 切换 · Ctrl+Y、Esc 或 Enter 关闭",
   "Folder": "文件夹",
   "This item is missing": "这个项目已经不在原处",
-  "The file could not be opened": "这个文件暂时打不开"
+  "The file could not be opened": "这个文件暂时打不开",
+  "Markup": "标记",
+  "Brush": "画笔",
+  "Highlighter": "荧光笔",
+  "Rectangle": "矩形",
+  "Ellipse": "圆框",
+  "Arrow": "箭头",
+  "Mosaic": "马赛克",
+  "Crop": "裁剪",
+  "Undo": "撤销",
+  "Redo": "重做",
+  "Done and Save": "完成并保存"
 }

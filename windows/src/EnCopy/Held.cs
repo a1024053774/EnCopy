@@ -73,6 +73,9 @@ public sealed class HeldWindowManager : IDisposable
     private readonly HashSet<string> _heldPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<Line> _observedLines = [];
     private bool _suppressSync;
+    private readonly Action<string>? _onMarkupSaved;
+
+    public HeldWindowManager(Action<string>? onMarkupSaved = null) => _onMarkupSaved = onMarkupSaved;
 
     public bool HasOpenWindows => _open.Count > 0;
     public IReadOnlySet<string> HeldPaths => _heldPaths;
@@ -121,7 +124,8 @@ public sealed class HeldWindowManager : IDisposable
                 natural,
                 startFrame,
                 onRequestHangBack: () => HangBack(full),
-                onRequestCopy: () => onCopyNotes([note]));
+                onRequestCopy: () => onCopyNotes([note]),
+                onMarkupSaved: _onMarkupSaved);
             win.Show();
         }
 
@@ -275,6 +279,7 @@ internal sealed class HeldWindow : Window
     private readonly bool _isTextNote;
     private readonly Action _onRequestHangBack;
     private readonly Action _onRequestCopy;
+    private readonly Action<string>? _onMarkupSaved;
     private readonly Border _hangBackButton;
     private readonly TextBox? _textEditor;
     private double _noteScale = 1.0;
@@ -287,12 +292,14 @@ internal sealed class HeldWindow : Window
         Size naturalSize,
         Rect startFrame,
         Action onRequestHangBack,
-        Action onRequestCopy)
+        Action onRequestCopy,
+        Action<string>? onMarkupSaved = null)
     {
         _naturalSize = naturalSize;
         _isTextNote = decodedImage is null;
         _onRequestHangBack = onRequestHangBack;
         _onRequestCopy = onRequestCopy;
+        _onMarkupSaved = onMarkupSaved;
 
         Title = $"{AppIdentity.AppName} — {Localization.L("Hold")}";
         WindowStyle = WindowStyle.None;
@@ -397,6 +404,17 @@ internal sealed class HeldWindow : Window
         hangItem.Click += (_, _) => _onRequestHangBack();
         var copyItem = new MenuItem { Header = Localization.L("Copy") };
         copyItem.Click += (_, _) => _onRequestCopy();
+        if (MarkupEditBoundary.ActionForPath(note.FilePath) == MarkupEditAction.Markup)
+        {
+            var markupItem = new MenuItem { Header = Localization.L("Markup") };
+            markupItem.Click += (_, _) =>
+            {
+                var editor = new MarkupWindow(note.FilePath);
+                editor.ShowDialog();
+                if (editor.Saved) _onMarkupSaved?.Invoke(Path.GetFullPath(note.FilePath));
+            };
+            menu.Items.Add(markupItem);
+        }
         var sizeItem = new MenuItem { Header = Localization.L("Actual Size") };
         sizeItem.Click += (_, _) => ResetActualSize();
         menu.Items.Add(hangItem);

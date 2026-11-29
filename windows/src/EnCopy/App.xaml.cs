@@ -88,7 +88,12 @@ public partial class App : Application
         _searchIndex.ScanUnindexedImages();
         RunRetentionIfDue();
 
-        _heldManager = new HeldWindowManager();
+        void MarkupSaved(string path)
+        {
+            _line?.ReloadFromHistory();
+            _searchIndex?.Enqueue(path);
+        }
+        _heldManager = new HeldWindowManager(MarkupSaved);
         _shareService = new WindowsShareService();
 
         _clipboardBackend = new Win32ClipboardBackend();
@@ -132,7 +137,8 @@ public partial class App : Application
             heldManager: _heldManager,
             shareService: _shareService,
             getZoomOnHover: () => _settings.ZoomOnHover,
-            onRequestOpenCleanup: OpenCleanupWindow);
+            onRequestOpenCleanup: OpenCleanupWindow,
+            onMarkupSaved: MarkupSaved);
 
         _line.PropertyChanged += (_, args) =>
         {

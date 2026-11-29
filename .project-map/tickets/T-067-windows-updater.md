@@ -18,7 +18,7 @@ supersedes:
   - `make-signing-identity.ps1`：在本机用户专属目录 `%LOCALAPPDATA%\EnCopySigning\` 生成固定 10 年期自签名代码签名证书（若已存在则跳过）；
   - `make-package.ps1`：构建日常版 `EnCopy`、用上述固定证书做 Authenticode 签名，并打包输出带版本号的归档和 `windows/build/EnCopy-windows-x64.zip`（与 Mac 版的 `EnCopy.dmg` 资产名完全隔离）。
 - **应用内更新器（Windows 版 `Updater`）**：
-  - 启动后 10 秒及此后每 24 小时查询一次 GitHub Releases API（设置「通用」页可手动点「检查更新」，「自动更新」开关默认关闭）；开发版（`EnCopy Dev`）不检查更新。
+  - 启动时查询一次，此后每小时查询一次 GitHub Releases API（设置「通用」页可手动点「检查更新」，「自动更新」开关默认关闭）；开发版（`EnCopy Dev`）不检查更新。
   - **资产检索规则（保护 Mac 更新线）**：遍历 Releases 列表（支持包含 `prerelease`），跳过草稿，寻找**带有 `EnCopy-windows-x64.zip` 资产的最新非草稿 Release**（从而纯 Mac 版发布自动跳过，Windows 预发布版也能被正常检查到）。
   - 发现新版本时托盘图标右下出现小圆点、托盘菜单顶部出现「更新到 x.y.z 并重启…」，弹窗仅展示发布说明第一段「新东西」并请求确认。
   - 确认后下载 `EnCopy-windows-x64.zip` 解压到临时目录，校验目标主程序版本号更新且 Authenticode 签名证书公钥指纹与当前正在运行的日常版一致（任意一项不符、或当前进程未签名时一律拒绝安装，原程序纹丝不动并引导去发布页手动下载；安装目录写权限受限也优雅报错）；校验通过后拉起独立延时替换脚本，主进程正常退出释放 `.exe` 文件锁，替换完成并自动重新启动新版。
