@@ -63,7 +63,7 @@ public sealed class SettingsWindow : Window
 
     public void SelectTab(int tabIndex)
     {
-        _activeTab = Math.Clamp(tabIndex, 0, 4);
+        _activeTab = Math.Clamp(tabIndex, 0, 5);
         Rebuild();
     }
 
@@ -102,6 +102,7 @@ public sealed class SettingsWindow : Window
         (string Title, string Glyph)[] tabs =
         [
             (Localization.L("General"), "⚙"),
+            (Localization.L("Appearance"), "🎨"),
             (Localization.L("Hang what you copy"), "📋"),
             (Localization.L("Screenshots"), "📷"),
             (Localization.L("The line"), "〰"),
@@ -122,12 +123,15 @@ public sealed class SettingsWindow : Window
                 BuildGeneralTab(pageStack, theme, ink, soft, font);
                 break;
             case 1:
-                BuildRecordingTab(pageStack, theme, ink, soft, font);
+                BuildAppearanceTab(pageStack, theme, ink, soft, font);
                 break;
             case 2:
-                BuildScreenshotsTab(pageStack, theme, ink, soft, font);
+                BuildRecordingTab(pageStack, theme, ink, soft, font);
                 break;
             case 3:
+                BuildScreenshotsTab(pageStack, theme, ink, soft, font);
+                break;
+            case 4:
                 BuildLineTab(pageStack, theme, ink, soft, font);
                 break;
             default:
@@ -282,17 +286,6 @@ public sealed class SettingsWindow : Window
             BuildToggle(_settings.FilesEnabled, on =>
             {
                 _settings.FilesEnabled = on;
-                _callbacks.SaveAndApplySettings();
-            }),
-            ink, soft, font));
-
-        typesRows.Children.Add(BuildSettingRow(
-            Localization.L("Show the app it came from"),
-            null,
-            BuildToggle(_settings.ShowsSourceApp, on =>
-            {
-                _settings.ShowsSourceApp = on;
-                _line.ShowsSourceApp = on;
                 _callbacks.SaveAndApplySettings();
             }),
             ink, soft, font,
@@ -465,7 +458,7 @@ public sealed class SettingsWindow : Window
         host.Children.Add(watchSheet);
     }
 
-    private void BuildLineTab(StackPanel host, LineTheme theme, Brush ink, Brush soft, FontFamily font)
+    private void BuildAppearanceTab(StackPanel host, LineTheme theme, Brush ink, Brush soft, FontFamily font)
     {
         // 六套主题缩略预览色板
         var swatchGrid = new UniformGrid
@@ -486,6 +479,58 @@ public sealed class SettingsWindow : Window
         }
         host.Children.Add(CleanupWindow.WrapThemedSheet(Localization.L("Theme"), swatchGrid, theme, ink, font));
 
+        var rows = new StackPanel();
+        var sizeCombo = new ComboBox { Width = 148 };
+        (string Key, string Label)[] sizes =
+        [
+            ("small", Localization.L("Small")),
+            ("medium", Localization.L("Medium")),
+            ("large", Localization.L("Large"))
+        ];
+        int sizeSel = 1;
+        for (int i = 0; i < sizes.Length; i++)
+        {
+            sizeCombo.Items.Add(new ComboBoxItem { Content = sizes[i].Label, Tag = sizes[i].Key });
+            if (_settings.NormalizedLineSize == sizes[i].Key) sizeSel = i;
+        }
+        sizeCombo.SelectedIndex = sizeSel;
+        sizeCombo.SelectionChanged += (_, _) =>
+        {
+            if (sizeCombo.SelectedItem is ComboBoxItem { Tag: string size })
+            {
+                _settings.LineSize = size;
+                ScreenPlacement.SetLineSize(_settings.NormalizedLineSize);
+                _callbacks.SaveAndApplySettings();
+            }
+        };
+        rows.Children.Add(BuildSettingRow(Localization.L("Size"), null, sizeCombo, ink, soft, font));
+        rows.Children.Add(BuildSettingRow(
+            Localization.L("Show the app it came from"),
+            null,
+            BuildToggle(_settings.ShowsSourceApp, on =>
+            {
+                _settings.ShowsSourceApp = on;
+                _line.ShowsSourceApp = on;
+                _callbacks.SaveAndApplySettings();
+            }),
+            ink, soft, font));
+        rows.Children.Add(BuildSettingRow(
+            Localization.L("Zoom on hover"),
+            null,
+            BuildToggle(_settings.ZoomOnHover, on =>
+            {
+                _settings.ZoomOnHover = on;
+                _callbacks.SaveAndApplySettings();
+            }),
+            ink, soft, font,
+            isLast: true));
+        var sheet = CleanupWindow.WrapThemedSheet(null, rows, theme, ink, font);
+        sheet.Margin = new Thickness(0, 14, 0, 0);
+        host.Children.Add(sheet);
+    }
+
+    private void BuildLineTab(StackPanel host, LineTheme theme, Brush ink, Brush soft, FontFamily font)
+    {
         var bringRows = new StackPanel();
         bringRows.Children.Add(BuildSettingRow(
             Localization.L("When the pointer rests at the top edge"),
@@ -567,18 +612,7 @@ public sealed class SettingsWindow : Window
                 _callbacks.SaveAndApplySettings();
             }
         };
-        keepRows.Children.Add(BuildSettingRow(Localization.L("Keep on line"), null, keepCombo, ink, soft, font));
-
-        keepRows.Children.Add(BuildSettingRow(
-            Localization.L("Zoom on hover"),
-            null,
-            BuildToggle(_settings.ZoomOnHover, on =>
-            {
-                _settings.ZoomOnHover = on;
-                _callbacks.SaveAndApplySettings();
-            }),
-            ink, soft, font,
-            isLast: true));
+        keepRows.Children.Add(BuildSettingRow(Localization.L("Keep on line"), null, keepCombo, ink, soft, font, isLast: true));
 
         var keepSheet = CleanupWindow.WrapThemedSheet(null, keepRows, theme, ink, font);
         keepSheet.Margin = new Thickness(0, 14, 0, 0);

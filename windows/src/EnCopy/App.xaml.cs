@@ -66,6 +66,7 @@ public partial class App : Application
 
         _settingsStore = new SettingsStore();
         _settings = _settingsStore.Load();
+        ScreenPlacement.SetLineSize(_settings.NormalizedLineSize);
         _onboardingPending = !_settings.RecordingExplained && !IsInChecksRunner();
         _history = new History();
         _line = new Line(_history, keepOnLine: _settings.NormalizedKeepOnLine)
@@ -370,6 +371,7 @@ public partial class App : Application
             {
                 _settings.SetActiveShortcut(chosen);
                 _settingsStore?.Save(_settings);
+        ScreenPlacement.SetLineSize(_settings.NormalizedLineSize);
                 RefreshTrayState();
                 _settingsWindow?.Rebuild();
             });
@@ -385,6 +387,13 @@ public partial class App : Application
     private void SaveAndApplySettings()
     {
         _settingsStore?.Save(_settings);
+        ScreenPlacement.SetLineSize(_settings.NormalizedLineSize);
+        if (_line is not null)
+        {
+            var (cx, cy) = ScreenPlacement.CurrentCursorPhysical();
+            var strip = ScreenPlacement.TopLineStrip(cx, cy, ScreenPlacement.EnumerateMonitors(), 300.0);
+            _line.SetVisibleCapacity(ScreenPlacement.ComputeVisibleCapacity(strip.Width));
+        }
         if (_clipboardWatcher is not null)
         {
             if (_clipboardWatcher.IsEnabled) _clipboardWatcher.Start();

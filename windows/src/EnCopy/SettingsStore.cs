@@ -46,6 +46,7 @@ public sealed class AppSettings
     public List<string> ExtraWatchedFolders { get; set; } = [];
     public int? KeepOnLine { get; set; }
     public string Theme { get; set; } = "paper";
+    public string LineSize { get; set; } = "medium";
     public bool OpensFromTopEdge { get; set; } = true;
     public bool PeeksAtNew { get; set; } = true;
     public double PeekSeconds { get; set; } = 1.5;
@@ -60,6 +61,7 @@ public sealed class AppSettings
     public SavedShortcut? CustomShortcut { get; set; }
 
     public int? NormalizedKeepOnLine => KeepOnLine is { } n && KeepChoices.Contains(n) ? n : null;
+    public string NormalizedLineSize => LineSize is "small" or "large" ? LineSize : "medium";
     public double NormalizedPeekSeconds => PeekChoices.Contains(PeekSeconds) ? PeekSeconds : 1.5;
     public long NormalizedOriginalsCapBytes =>
         OriginalsCapChoices.Any(c => c.Bytes == OriginalsCapBytes) ? OriginalsCapBytes : (1L << 30);
