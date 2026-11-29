@@ -65,6 +65,7 @@ public static class Program
             ("TopEdgeHoverAndFullScreenAvoidance", TestTopEdgeHoverAndFullScreenAvoidance),
             ("HeldZoomDragAndTakeDownNeighbours", TestHeldZoomDragAndTakeDownNeighbours),
             ("ThemedFileCardNamesAndIcons", TestThemedFileCardNamesAndIcons),
+            ("NotesExternalEditWatcherAndRefresh", TestNotesExternalEditWatcherAndRefresh),
             ("FilesImagesAppRulesAndRetentionContract", () => TestFilesImagesAppRulesAndRetentionContract(previewDir)),
             ("WindowsOcrAndImageTextBadge", () => TestWindowsOcrAndImageTextBadge(previewDir)),
             ("ScreenshotsWatchedFoldersLoginAndWindowTraits", () => TestScreenshotsWatchedFoldersLoginAndWindowTraits(previewDir)),
@@ -1822,6 +1823,104 @@ public static class Program
             count += CountVisualChildrenOfType<T>(VisualTreeHelper.GetChild(root, i));
         }
         return count;
+    }
+
+    private static void TestNotesExternalEditWatcherAndRefresh()
+    {
+        Check(NoteWatcher.DebounceMilliseconds >= 300 && NoteWatcher.DebounceMilliseconds <= 500,
+            $"Notes watcher debounce must stay within 300-500ms (got {NoteWatcher.DebounceMilliseconds})");
+
+        Directory.CreateDirectory(DataFolder.NotesFolder);
+        string mdPath = Path.Combine(DataFolder.NotesFolder, "external edit note.md");
+        string codePath = Path.Combine(DataFolder.NotesFolder, "external code note.txt");
+        File.WriteAllText(mdPath, "plain old title\nold body OLDTOKEN");
+        File.WriteAllText(codePath, "plain code note\nnot code yet");
+
+        using var history = new History();
+        history.Record(mdPath);
+        history.Record(codePath);
+        var line = new Line(history);
+        line.AddNew(mdPath);
+        line.AddNew(codePath);
+        var mdBefore = line.ShownItems.First(n => string.Equals(n.FilePath, mdPath, StringComparison.OrdinalIgnoreCase));
+        var codeBefore = line.ShownItems.First(n => string.Equals(n.FilePath, codePath, StringComparison.OrdinalIgnoreCase));
+        line.PickCard(mdBefore, extendSelection: false);
+        line.PickCard(codeBefore, extendSelection: true);
+        Check(line.SelectedPaths.Count == 2, "Test setup selects both notes");
+        var quickLook = QuickLookSession.Open(line, mdBefore);
+        Check(quickLook is not null && quickLook.Current.FullText.Contains("OLDTOKEN", StringComparison.Ordinal),
+            "Quick Look starts with the old note text");
+        var quickLookWindow = new QuickLookWindow(quickLook!, line.Theme, new DipRect(0, 0, 1280, 800));
+
+        using var watcher = new NoteWatcher(DataFolder.NotesFolder, () =>
+        {
+            line.RefreshNotes();
+            line.PruneMissingFromLine();
+        });
+        watcher.Start();
+
+        var sw = Stopwatch.StartNew();
+        File.WriteAllText(mdPath, "# Alpha temporary\nstill being written");
+        Thread.Sleep(80);
+        File.WriteAllText(mdPath, "# Beta external title\nnew body SEARCHTOKEN");
+        File.WriteAllText(codePath, "function externalAnswer() {\n  return 42;\n}\n");
+
+        bool refreshedTooEarly = false;
+        while (sw.ElapsedMilliseconds < 180)
+        {
+            var now = line.ShownItems.FirstOrDefault(n => string.Equals(n.FilePath, mdPath, StringComparison.OrdinalIgnoreCase));
+            if (now?.Title == "Beta external title") refreshedTooEarly = true;
+            Thread.Sleep(10);
+        }
+        Check(!refreshedTooEarly, "Notes watcher must debounce instead of refreshing immediately");
+
+        bool refreshed = false;
+        while (sw.ElapsedMilliseconds < 2500)
+        {
+            var now = line.ShownItems.FirstOrDefault(n => string.Equals(n.FilePath, mdPath, StringComparison.OrdinalIgnoreCase));
+            var codeNow = line.ShownItems.FirstOrDefault(n => string.Equals(n.FilePath, codePath, StringComparison.OrdinalIgnoreCase));
+            if (now?.Title == "Beta external title" && codeNow?.Kind == ItemKind.Code)
+            {
+                refreshed = true;
+                break;
+            }
+            Thread.Sleep(25);
+        }
+        Check(refreshed, "External edit refreshes markdown title/body and code detection on the line");
+
+        var mdNow = line.ShownItems.First(n => string.Equals(n.FilePath, mdPath, StringComparison.OrdinalIgnoreCase));
+        var codeNow2 = line.ShownItems.First(n => string.Equals(n.FilePath, codePath, StringComparison.OrdinalIgnoreCase));
+        Check(mdNow.IsMarkdown && mdNow.Body.Contains("SEARCHTOKEN", StringComparison.Ordinal),
+            "Markdown flag and body refresh after external edit");
+        Check(codeNow2.IsCode, "Edited note is reclassified as code");
+        Check(line.Picked is not null && string.Equals(line.Picked.FilePath, codePath, StringComparison.OrdinalIgnoreCase),
+            "The active picked note remains the same card after refresh");
+        Check(line.SelectedPaths.Contains(Path.GetFullPath(mdPath)) && line.SelectedPaths.Contains(Path.GetFullPath(codePath)),
+            "External refresh preserves multi-selection by path");
+
+        string? indexed = history.WordsOf(mdPath);
+        Check(indexed is not null && indexed.Contains("searchtoken", StringComparison.Ordinal) && !indexed.Contains("oldtoken", StringComparison.Ordinal),
+            $"Full-text index follows the edited note (got '{indexed}')");
+        Check(quickLookWindow.RefreshNote(mdNow) && quickLook!.Current.FullText.Contains("SEARCHTOKEN", StringComparison.Ordinal),
+            "Quick Look receives the refreshed note without reopening");
+        quickLookWindow.Close();
+
+        File.Delete(mdPath);
+        bool removed = false;
+        var deleteSw = Stopwatch.StartNew();
+        while (deleteSw.ElapsedMilliseconds < 2500)
+        {
+            bool onLine = line.ShownItems.Any(n => string.Equals(n.FilePath, mdPath, StringComparison.OrdinalIgnoreCase));
+            if (!onLine && !history.Contains(mdPath))
+            {
+                removed = true;
+                break;
+            }
+            Thread.Sleep(25);
+        }
+        Check(removed, "Deleting a note externally removes it from the line and history after the debounce");
+        Check(line.SelectedPaths.Contains(Path.GetFullPath(codePath)) && !line.SelectedPaths.Contains(Path.GetFullPath(mdPath)),
+            "Deleting one note keeps the surviving selection and drops only the missing path");
     }
 
     private static void TestFilesImagesAppRulesAndRetentionContract(string? previewDir)

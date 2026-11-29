@@ -2,7 +2,7 @@
 id: T-079
 title: Windows 第七套主题「圣诞季」
 type: build
-status: open
+status: closed
 blocked_by: [T-078]
 claimed_by: devin
 supersedes:

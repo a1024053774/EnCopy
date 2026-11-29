@@ -422,6 +422,23 @@ public partial class LinePanel : Window
         if (IsVisible) RenderAll();
     }
 
+    public void CloseQuickLookForPaths(IEnumerable<string> paths)
+    {
+        if (_quickLookWindow?.UsesAnyPath(paths) == true)
+        {
+            CloseQuickLook(restoreFocus: false);
+        }
+    }
+
+    public void RefreshQuickLookNotes(IEnumerable<Note> notes)
+    {
+        if (_quickLookWindow is null) return;
+        foreach (var note in notes)
+        {
+            _quickLookWindow.RefreshNote(note);
+        }
+    }
+
     public void NotifyNewCardHung(string filePath)
     {
         if (!IsVisible) return;

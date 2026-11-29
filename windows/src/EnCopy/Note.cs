@@ -316,12 +316,33 @@ public sealed class Note
     public static string? ReadPlainText(string filePath)
     {
         if (!File.Exists(filePath)) return null;
-        if (string.Equals(Path.GetExtension(filePath), ".rtf", StringComparison.OrdinalIgnoreCase))
+        try
         {
-            var rtfBytes = File.ReadAllBytes(filePath);
-            return ExtractTextFromRtf(rtfBytes);
+            if (string.Equals(Path.GetExtension(filePath), ".rtf", StringComparison.OrdinalIgnoreCase))
+            {
+                var rtfBytes = ReadAllBytesShared(filePath);
+                return ExtractTextFromRtf(rtfBytes);
+            }
+            using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream, Utf8NoBom, detectEncodingFromByteOrderMarks: true);
+            return reader.ReadToEnd();
         }
-        return File.ReadAllText(filePath, Utf8NoBom);
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static byte[] ReadAllBytesShared(string filePath)
+    {
+        using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var ms = new MemoryStream();
+        stream.CopyTo(ms);
+        return ms.ToArray();
     }
 
     public static string ExtractTextFromRtf(byte[] rtfBytes)

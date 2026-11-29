@@ -405,6 +405,67 @@ public sealed class History : IDisposable
     }
 
     /// <summary>
+    /// 外部编辑器保存文本笔记后，仅更新已有历史条目的内容哈希、修改时间与 FTS 索引；
+    /// 不触碰 used / app / ttl，因此一次保存不会被误当成重新复制或重新使用。
+    /// </summary>
+    public bool RefreshTextContent(string fullPath)
+    {
+        lock (_dbLock)
+        {
+            var storagePath = StoredKeyFor(fullPath);
+            if (storagePath is null || !ExistsOnDisk(fullPath)) return false;
+            var text = Note.ReadPlainText(fullPath);
+            if (text is null) return false;
+
+            var hash = TextHash(text);
+            var modified = File.Exists(fullPath)
+                ? new DateTimeOffset(File.GetLastWriteTimeUtc(fullPath)).ToUnixTimeMilliseconds() / 1000.0
+                : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+
+            using var tx = _db.BeginTransaction();
+            long id = 0;
+            byte[]? existingHash = null;
+            double existingModified = 0;
+            using (var read = _db.CreateCommand())
+            {
+                read.Transaction = tx;
+                read.CommandText = "SELECT id, hash, modified FROM item WHERE path = @path";
+                read.Parameters.AddWithValue("@path", storagePath);
+                using var reader = read.ExecuteReader();
+                if (reader.Read())
+                {
+                    id = reader.GetInt64(0);
+                    existingHash = reader.GetFieldValue<byte[]>(1);
+                    existingModified = reader.GetDouble(2);
+                }
+            }
+            if (id == 0)
+            {
+                tx.Rollback();
+                return false;
+            }
+            if (existingHash is not null && existingHash.SequenceEqual(hash) && Math.Abs(existingModified - modified) < 0.000001)
+            {
+                tx.Rollback();
+                return false;
+            }
+
+            using (var upd = _db.CreateCommand())
+            {
+                upd.Transaction = tx;
+                upd.CommandText = "UPDATE item SET hash = @hash, modified = @mod WHERE id = @id";
+                upd.Parameters.AddWithValue("@hash", hash);
+                upd.Parameters.AddWithValue("@mod", modified);
+                upd.Parameters.AddWithValue("@id", id);
+                upd.ExecuteNonQuery();
+            }
+            ReplaceItemTextInTransaction(tx, id, SearchText.Fold(text));
+            tx.Commit();
+            return true;
+        }
+    }
+
+    /// <summary>
     /// 外部资源管理器复制的图片保留文件名与父目录名可搜；EnCopy 自己文件夹内的图片/截图仅按图中文字搜（T-062）。
     /// </summary>
     public static string ExternalImageNameWords(string fullPath)
