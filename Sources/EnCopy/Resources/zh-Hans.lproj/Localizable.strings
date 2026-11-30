@@ -184,9 +184,10 @@
 "Basket %d" = "篮子 %d 件";
 "Open the basket" = "打开篮子";
 "%d items" = "%d 件";
-"Nothing in the basket matches" = "篮子里没有对上的";
+"Nothing on the line or in the basket matches" = "绳上和篮子里都没有对上的";
 "The basket is empty" = "篮子是空的";
-"Type to narrow the basket" = "打字筛选篮子";
+"Type to search the line and the basket" = "打字搜索绳上和篮子里的";
+"On the line" = "绳上";
 
 /* Kind tags and chips (T-047) */
 "Code" = "代码";

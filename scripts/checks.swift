@@ -1746,11 +1746,34 @@ struct CheckFailed: Error { let message: String }
         try check(shelves.basketRows.isEmpty && shelves.basketGroups.isEmpty, "Nothing matches, no groups")
         shelves.query = ""
         try check(shelves.basketRows.map(\.url) == [todayA, todayB, yesterdayA], "Clearing the words brings the whole list back")
+        // T-084: the words find what hangs too, first, under On the line.
         shelves.query = "alphaword"
-        try check(shelves.basketRows.map(\.url) == [todayA, yesterdayA]
-                  && shelves.basketGroups.map(\.title) == [L("Today"), L("Yesterday")],
-                  "Typing narrows the list to today's and yesterday's matches, not the line's; the groups follow")
+        try check(shelves.basketRows.map(\.url) == [hanging, todayA, yesterdayA]
+                  && shelves.basketGroups.map(\.title) == [L("On the line"), L("Today"), L("Yesterday")],
+                  "Typing searches the line too: its match comes first under On the line, then the basket's by day")
         try check(shownURLs() == [hanging], "The line stays as it hangs while the list takes the words")
+        try check(shelves.basketMatchCount == 3 && shelves.basketKindCounts[.text] == 3 && shelves.basketCount == 3,
+                  "The chips count the line's match with the basket's; the handle still counts only the basket")
+        guard let onLine = shelves.items.first(where: { $0.url == hanging && !$0.falling }) else {
+            throw CheckFailed(message: "The hanging note left the line")
+        }
+        shelves.pickBasket(hanging)
+        try check(shelves.basketPickCard() == onLine.id && shelves.basketCards.isEmpty,
+                  "The line's row is the card on the line, not a second card")
+        shelves.pinPick()
+        try check(shelves.items.first(where: { $0.id == onLine.id })?.kept == true && shelves.liveCount == 1
+                  && shelves.basketRows.first?.url == hanging,
+                  "⌘P on it pins the card on the line, and it stays under On the line")
+        var sent = 0
+        let paster = Paster(line: shelves, isTrusted: { true }, send: { _ in sent += 1 })
+        shelves.pickBasket(hanging)
+        paster.pastePicked()
+        try check(sent == 1 && pasteboard.string(forType: .string) == "alphaword hanging on the line"
+                  && shelves.liveCount == 1 && shelves.items.last?.id == onLine.id,
+                  "⏎ on it pastes the card on the line; nothing else comes back")
+        shelves.kindFilter = .image
+        try check(shelves.basketRows.isEmpty && shelves.basketGroups.isEmpty, "Tab to Images leaves out the line's note too")
+        shelves.kindFilter = nil
         shelves.query = ""; shelves.closeBasket()
     }
 

@@ -71,7 +71,7 @@ struct BasketListView: View {
                         }
                     }
                     if line.basketGroups.isEmpty {
-                        Text(line.isSearching ? L("Nothing in the basket matches") : L("The basket is empty"))
+                        Text(line.isSearching ? L("Nothing on the line or in the basket matches") : L("The basket is empty"))
                             .font(.system(size: 13))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
