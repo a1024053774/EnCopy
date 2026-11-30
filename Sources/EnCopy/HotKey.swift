@@ -81,14 +81,14 @@ struct Shortcut: Equatable {
 
     /// Nil when never changed, so the standard one applies; `.some(nil)`
     /// when removed.
-    private static func saved(_ defaultsKey: String) -> Shortcut?? {
+    fileprivate static func saved(_ defaultsKey: String) -> Shortcut?? {
         guard let saved = UserDefaults.standard.dictionary(forKey: defaultsKey) else { return nil }
         guard let code = saved["keyCode"] as? Int, let flags = saved["modifiers"] as? UInt,
               let key = saved["key"] as? String else { return .some(nil) }
         return Shortcut(keyCode: code, modifiers: NSEvent.ModifierFlags(rawValue: flags), key: key)
     }
 
-    private static func save(_ shortcut: Shortcut?, _ defaultsKey: String) {
+    fileprivate static func save(_ shortcut: Shortcut?, _ defaultsKey: String) {
         UserDefaults.standard.set(shortcut.map {
             ["keyCode": $0.keyCode, "modifiers": $0.modifiers.rawValue, "key": $0.key] as [String: Any]
         } ?? [:], forKey: defaultsKey)
@@ -109,6 +109,23 @@ struct Shortcut: Equatable {
         self.key = key
     }
 
+    /// A key press is this shortcut: the same key, the same modifiers, by
+    /// where the key is, so an input method in use does not change it.
+    func matches(_ event: NSEvent) -> Bool {
+        event.type == .keyDown && Int(event.keyCode) == keyCode
+            && event.modifierFlags.intersection([.command, .control, .option, .shift]) == modifiers
+    }
+
+    /// Why this cannot bring the line down, or nil when it can: a key given
+    /// to something on the line would never reach it (T-085).
+    static func conflictForSummon(_ shortcut: Shortcut) -> String? {
+        LineAction.allCases.first { $0.shortcut.map(shortcut.sameKey) == true }
+            .map { String(format: L("%@ is already the key for “%@”"), shortcut.display, $0.title) }
+    }
+
+    /// The same key and modifiers, whatever the key typed when recorded.
+    fileprivate func sameKey(_ other: Shortcut) -> Bool { keyCode == other.keyCode && modifiers == other.modifiers }
+
     var carbonModifiers: Int {
         var carbon = 0
         if modifiers.contains(.command) { carbon |= cmdKey }
@@ -126,6 +143,67 @@ struct Shortcut: Equatable {
         if modifiers.contains(.shift) { text += "⇧" }
         if modifiers.contains(.command) { text += "⌘" }
         return text + (key == " " ? L("Space") : key.uppercased())
+    }
+}
+
+/// What a key of your own does while the line is down (T-085): what the
+/// item of the same name in a card's menu does, to the pick — the list's
+/// when it is open. None has a key until you give it one in Settings, and
+/// they are never global: only the search field under the line hears them.
+enum LineAction: String, CaseIterable {
+    case copy, copyPath, open, openLink, hold, markup, showInFinder, saveToDesktop, takeDown, moveToTrash
+
+    /// The card menu's own words for it.
+    var title: String {
+        switch self {
+        case .copy: L("Copy")
+        case .copyPath: L("Copy Path")
+        case .open: L("Open")
+        case .openLink: L("Open Link")
+        case .hold: L("Hold")
+        case .markup: L("Markup")
+        case .showInFinder: L("Show in Finder")
+        case .saveToDesktop: L("Save to Desktop")
+        case .takeDown: L("Take down")
+        case .moveToTrash: L("Move to Trash")
+        }
+    }
+
+    /// Its key, or nil: none until set, and none again once removed.
+    var shortcut: Shortcut? {
+        get { Shortcut.saved("lineKey." + rawValue) ?? nil }
+        nonmutating set { Shortcut.save(newValue, "lineKey." + rawValue) }
+    }
+
+    /// The action a key press is the key of, if any.
+    static func matching(_ event: NSEvent) -> LineAction? {
+        allCases.first { $0.shortcut?.matches(event) == true }
+    }
+
+    /// Keys that move along the line and edit the search field, whatever
+    /// the modifiers: arrows, Return, Tab, Delete, Escape.
+    private static let lineKeys: Set<Int> = [kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow, kVK_Return,
+                                             kVK_ANSI_KeypadEnter, kVK_Tab, kVK_Delete, kVK_ForwardDelete, kVK_Escape]
+    /// What the line and the field already do with ⌘: pin, Quick Look,
+    /// close, Settings (T-086), and the field's own editing.
+    private static let taken: [(NSEvent.ModifierFlags, String)] = [
+        (.command, "p"), (.command, "y"), (.command, "w"), (.command, ","),
+        (.command, "a"), (.command, "c"), (.command, "v"), (.command, "x"), (.command, "z"), ([.command, .shift], "z"),
+    ]
+
+    /// Why a combination cannot be this action's key, or nil when it can.
+    func conflict(_ shortcut: Shortcut) -> String? {
+        if Self.lineKeys.contains(shortcut.keyCode) { return L("Arrows, Return, Tab, Delete and Escape stay with the line") }
+        if Self.taken.contains(where: { $0.0 == shortcut.modifiers && $0.1 == shortcut.key }) {
+            return String(format: L("%@ already does something while the line is down"), shortcut.display)
+        }
+        if let summon = Shortcut.current, summon.sameKey(shortcut) {
+            return String(format: L("%@ brings the line down"), shortcut.display)
+        }
+        if let other = Self.allCases.first(where: { $0 != self && $0.shortcut.map(shortcut.sameKey) == true }) {
+            return String(format: L("%@ is already the key for “%@”"), shortcut.display, other.title)
+        }
+        return nil
     }
 }
 
@@ -153,12 +231,14 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
     private var done: ((Shortcut??) -> Void)?
 
     /// Calls back with the new shortcut, `.some(nil)` for none, or nil if
-    /// cancelled.
-    func record(_ done: @escaping (Shortcut??) -> Void) {
+    /// cancelled. `check` says why a key cannot be taken; the window then
+    /// says so and waits for another (T-085).
+    func record(prompt: String, check: @escaping (Shortcut) -> String? = { _ in nil },
+                _ done: @escaping (Shortcut??) -> Void) {
         finish(nil)
         self.done = done
 
-        let title = NSTextField(labelWithString: L("Press the new shortcut"))
+        let title = NSTextField(labelWithString: prompt)
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         let hint = NSTextField(labelWithString: L("Escape cancels. Delete removes the shortcut."))
         hint.font = .systemFont(ofSize: 12)
@@ -186,7 +266,14 @@ final class ShortcutRecorder: NSObject, NSWindowDelegate {
             } else if (event.keyCode == UInt16(kVK_Delete) || event.keyCode == UInt16(kVK_ForwardDelete)) && plain {
                 self.finish(.some(nil))
             } else if let shortcut = Shortcut(event: event) {
-                self.finish(.some(shortcut))
+                if let reason = check(shortcut) {
+                    hint.stringValue = reason
+                    hint.textColor = .systemRed
+                    self.window?.setContentSize(stack.fittingSize)
+                    NSSound.beep()
+                } else {
+                    self.finish(.some(shortcut))
+                }
             } else {
                 NSSound.beep()
             }

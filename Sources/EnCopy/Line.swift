@@ -1562,6 +1562,58 @@ final class Line: ObservableObject {
         if item.kept { unpin(id) } else { pin(id) }
     }
 
+    // MARK: Keys of your own (T-085)
+
+    /// A key you gave an action, pressed while summoned: the pick — the
+    /// list's when it is open — gets what its menu item does.
+    func perform(_ action: LineAction) {
+        lastKeyAt = Date()
+        guard let id = basketOpen ? basketPickCard() : picked?.id else { NSSound.beep(); return }
+        perform(action, on: id)
+        refreshBasket()
+    }
+
+    /// What a card's menu item, or its key, does to one card. Only what its
+    /// menu would offer: anything else beeps and changes nothing. A card
+    /// from the basket comes back onto the line first, as ⏎ and ⌘P bring
+    /// it; taken down or trashed, it makes no room, so nothing else leaves.
+    func perform(_ action: LineAction, on id: UUID) {
+        guard let card = items.first(where: { $0.id == id && !$0.falling }) ?? basketCards.first(where: { $0.id == id }),
+              offers(action, card) else { NSSound.beep(); return }
+        if isInBasket(id) { reclaim(id, makingRoom: action != .takeDown && action != .moveToTrash) }
+        switch action {
+        case .copy: copy(id)
+        case .copyPath: copyPath([id])
+        case .open: openFile(id)
+        case .openLink: openLink(id)
+        case .hold: onHold?(id)
+        case .markup: markup(id)
+        case .showInFinder: reveal(id)
+        case .saveToDesktop: saveToDesktop(id)
+        case .takeDown: discard(id)
+        case .moveToTrash: trash(id)
+        }
+    }
+
+    /// Whether a card's menu has this action (GrabArea), told from the card
+    /// alone, so a card still in the basket can be asked before it comes back.
+    private func offers(_ action: LineAction, _ card: Pegged) -> Bool {
+        let url = card.url
+        let folder: URL? = Inbox.folder
+        let own = folder.map { url.standardizedFileURL.path.hasPrefix($0.standardizedFileURL.path + "/") } == true
+            || NoteFolder.contains(url)
+        let onDesktop = url.deletingLastPathComponent().standardizedFileURL == desktop.standardizedFileURL
+        switch action {
+        case .copy, .copyPath, .open, .showInFinder: return true
+        case .openLink: return isText(url) && Note.cached(url)?.link != nil
+        case .hold: return !card.isRecording && !card.held
+        case .markup: return !isText(url) && !card.isRecording && (own || onDesktop) && isPicture(url)
+        case .saveToDesktop: return own || onDesktop
+        case .takeDown: return !card.kept || card.byHand
+        case .moveToTrash: return !card.kept && !own
+        }
+    }
+
     /// What Quick Look goes through, and where it starts: what is shown,
     /// basket cards and Tab's narrowing included, left to right as it hangs,
     /// so ← and → in Quick Look go the way they do on the line (review #12).

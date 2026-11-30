@@ -100,20 +100,30 @@ struct GrabArea: NSViewRepresentable {
             let menu = NSMenu()
             // Items say themselves whether they can be used.
             menu.autoenablesItems = false
-            menu.addItem(ClosureMenuItem(L("Copy")) { line.copy(id) })
-            menu.addItem(ClosureMenuItem(L("Copy Path")) { line.copyPath([id]) })
-            menu.addItem(ClosureMenuItem(L("Open")) { line.openFile(id) })
+            // T-085: what has a key of its own goes through the same path as
+            // the key, so a card from the basket comes back onto the line first.
+            @MainActor func action(_ action: LineAction, _ title: String? = nil) -> NSMenuItem {
+                let entry = ClosureMenuItem(title ?? action.title) { line.perform(action, on: id) }
+                if let key = action.shortcut, key.key.count == 1 {
+                    entry.keyEquivalent = key.key
+                    entry.keyEquivalentModifierMask = key.modifiers
+                }
+                return entry
+            }
+            menu.addItem(action(.copy))
+            menu.addItem(action(.copyPath))
+            menu.addItem(action(.open))
             if isText(item.url), Note.cached(item.url)?.link != nil {
-                menu.addItem(ClosureMenuItem(L("Open Link")) { line.openLink(id) })
+                menu.addItem(action(.openLink))
             }
             menu.addItem(ClosureMenuItem(L("Quick Look")) { line.quickLook(id) })
             if !isRecording {
-                menu.addItem(ClosureMenuItem(L("Hold")) { line.onHold?(id) })
+                menu.addItem(action(.hold))
             }
             if line.canMarkUp(id) {
-                menu.addItem(ClosureMenuItem(L("Markup")) { line.markup(id) })
+                menu.addItem(action(.markup))
             }
-            menu.addItem(ClosureMenuItem(L("Show in Finder")) { line.reveal(id) })
+            menu.addItem(action(.showInFinder))
             if let view, let url = view.url, let window = view.window {
                 // Sending it away is a section of its own.
                 menu.addItem(.separator())
@@ -129,8 +139,9 @@ struct GrabArea: NSViewRepresentable {
             }
             let item = line.items.first(where: { $0.id == id })
             let kept = item?.kept == true
+            // A card from the basket is pinned back onto the line (⌘P does the same).
             if !kept {
-                menu.addItem(ClosureMenuItem(L("Pin")) { line.pin(id) })
+                menu.addItem(ClosureMenuItem(L("Pin")) { line.togglePin(id) })
             } else if item?.byHand == false {
                 menu.addItem(ClosureMenuItem(L("Unpin")) { line.unpin(id) })
             }
@@ -141,13 +152,13 @@ struct GrabArea: NSViewRepresentable {
                 // A pinned photo never goes to the Trash from here. One hung
                 // by hand comes down; one pinned from the line is unpinned above.
                 if item?.byHand == true {
-                    menu.addItem(ClosureMenuItem(L("Take down")) { line.discard(id) })
+                    menu.addItem(action(.takeDown))
                 }
             } else if inInbox {
-                menu.addItem(ClosureMenuItem(L("Discard")) { line.discard(id) })
+                menu.addItem(action(.takeDown, L("Discard")))
             } else {
-                menu.addItem(ClosureMenuItem(L("Take down")) { line.discard(id) })
-                menu.addItem(ClosureMenuItem(L("Move to Trash")) { line.trash(id) })
+                menu.addItem(action(.takeDown))
+                menu.addItem(action(.moveToTrash))
             }
             let left = ClosureMenuItem(L("Take down everything to the left")) { line.takeDown(id, toTheLeft: true) }
             left.isEnabled = !line.neighbours(of: id, toTheLeft: true).isEmpty

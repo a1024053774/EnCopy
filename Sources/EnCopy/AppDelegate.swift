@@ -133,6 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         searchBar.onPlainReturn = { [weak self] in self?.paster.pastePicked(plain: true) }
         searchBar.onPin = { [weak self] in self?.line.pinPick() }
+        searchBar.onAction = { [weak self] in self?.line.perform($0) }
         // ⌘Y opens Quick Look on the pick, and closes it again.
         searchBar.onQuickLook = { [weak self] in
             if QuickLook.shared.isOpen { QuickLook.shared.close(); return }
@@ -998,7 +999,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// instead of summoning the line.
     private func changeShortcut(then done: @escaping () -> Void) {
         hotKey = nil
-        ShortcutRecorder.shared.record { [weak self] result in
+        ShortcutRecorder.shared.record(prompt: L("Press the new shortcut"), check: Shortcut.conflictForSummon) { [weak self] result in
             guard let self else { return }
             if let result {
                 let previous = Shortcut.current
@@ -1011,6 +1012,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
             registerShortcut()
+            done()
+        }
+    }
+
+    /// A key for something on the line (T-085). The summon key is off
+    /// meanwhile, so pressing it is answered rather than bringing the line down.
+    private func changeLineKey(_ action: LineAction, then done: @escaping () -> Void) {
+        hotKey = nil
+        ShortcutRecorder.shared.record(prompt: String(format: L("Press the key for “%@”"), action.title),
+                                       check: action.conflict) { [weak self] result in
+            if let result { action.shortcut = result }
+            self?.registerShortcut()
             done()
         }
     }
@@ -1155,6 +1168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             hideZoom: { [weak self] in self?.zoom.hide() },
             refresh: { [weak self] in self?.refresh() },
             changeShortcut: { [weak self] done in self?.changeShortcut(then: done) },
+            changeLineKey: { [weak self] action, done in self?.changeLineKey(action, then: done) },
             toggleLaunchAtLogin: { AppDelegate.toggleLaunchAtLogin() },
             soundOn: { [weak self] in self?.line.soundOn ?? false },
             setSoundOn: { [weak self] in self?.line.soundOn = $0 },

@@ -431,6 +431,7 @@ struct CheckFailed: Error { let message: String }
         try checkRecopyComesBack()
         try checkBasketListSearch()
         try checkCloseKeys()
+        try checkLineKeys()
         try checkKindBeforeLimit()
         try checkKeptImageSearchOnLine()
         try checkQuickLookOrder()
@@ -1807,6 +1808,99 @@ struct CheckFailed: Error { let message: String }
                   && !CommandW.closes(press("w", kVK_ANSI_W, []), in: titled)
                   && !CommandW.closes(press("w", kVK_ANSI_W, .command), in: nil),
                   "⇧⌘W, a plain w, or no window in front close nothing")
+    }
+
+    /// T-085: keys of your own while the line is down. None by default; a
+    /// key set goes to its action through the search field and only there;
+    /// keys the line or the field use, the summon key and a key given to
+    /// another action are refused with a reason; an item from the basket
+    /// comes back onto the line first, and taking it down makes no room.
+    func checkLineKeys() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        UserDefaults.standard.set(true, forKey: "soundOff")
+        defer { for action in LineAction.allCases { action.shortcut = nil } }
+        try check(LineAction.allCases.count == 10 && LineAction.allCases.allSatisfy { $0.shortcut == nil },
+                  "None of the ten actions has a key until one is given")
+        func press(_ chars: String, _ code: Int, _ flags: NSEvent.ModifierFlags) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                             context: nil, characters: chars, charactersIgnoringModifiers: chars,
+                             isARepeat: false, keyCode: UInt16(code))!
+        }
+        let history = History(file: root.appendingPathComponent("line-keys.sqlite"))
+        let keys = Line(pasteboard: pasteboard, desktop: root, history: history)
+        keys.maxItems = 2; keys.visibleCount = 8; keys.revealed = true
+        let old = try adoptedNote("lk-old", "linekey old words")
+        let mid = try adoptedNote("lk-mid", "linekey middle words")
+        let new = try adoptedNote("lk-new", "linekey newest words")
+        for url in [old, mid, new] { _ = keys.hang(url, quietly: true) }
+        pump(0.7); keys.closeGaps()
+        let bar = SearchBar(line: keys)
+        var given: [LineAction] = []
+        bar.onAction = { given.append($0) }
+        let ctrlH = press("h", kVK_ANSI_H, .control)
+        try check(!bar.takes(ctrlH, composing: false) && given.isEmpty, "With no key set, ⌃H stays with the field")
+        let hold = Shortcut(keyCode: kVK_ANSI_H, modifiers: .control, key: "h")
+        try check(LineAction.hold.conflict(hold) == nil, "⌃H is free for Hold")
+        LineAction.hold.shortcut = hold
+        try check(LineAction.hold.shortcut == hold && LineAction.allCases.filter { $0.shortcut != nil } == [.hold],
+                  "Hold keeps ⌃H; the others still have none")
+        try check(bar.takes(ctrlH, composing: false) && given == [.hold], "⌃H while the line is down goes to Hold")
+        try check(!bar.takes(press("h", kVK_ANSI_H, [.control, .shift]), composing: false)
+                  && !bar.takes(press("j", kVK_ANSI_J, .control), composing: false)
+                  && !bar.takes(ctrlH, composing: true) && given == [.hold],
+                  "⌃⇧H, ⌃J, and ⌃H while an input method composes are not Hold's key")
+        try check(LineAction.hold.conflict(hold) == nil, "Hold may take its own key again")
+        let refused: [(String, Shortcut)] = [
+            ("⌘P", Shortcut(keyCode: kVK_ANSI_P, modifiers: .command, key: "p")),
+            ("⌘Y", Shortcut(keyCode: kVK_ANSI_Y, modifiers: .command, key: "y")),
+            ("⌘W", Shortcut(keyCode: kVK_ANSI_W, modifiers: .command, key: "w")),
+            ("⌘C", Shortcut(keyCode: kVK_ANSI_C, modifiers: .command, key: "c")),
+            ("⇧⌘Z", Shortcut(keyCode: kVK_ANSI_Z, modifiers: [.command, .shift], key: "z")),
+            ("⌘←", Shortcut(keyCode: kVK_LeftArrow, modifiers: .command, key: "\u{F702}")),
+            ("⌥⏎", Shortcut(keyCode: kVK_Return, modifiers: .option, key: "\r")),
+            ("the summon key", Shortcut.standard),
+            ("Hold's ⌃H", hold),
+        ]
+        for (name, shortcut) in refused {
+            try check(!(LineAction.copy.conflict(shortcut) ?? "").isEmpty, "\(name) is refused for Copy, with a reason")
+        }
+        try check(LineAction.copy.conflict(hold)?.contains(LineAction.hold.title) == true, "The reason for ⌃H names Hold")
+        try check(Shortcut.conflictForSummon(hold)?.contains(LineAction.hold.title) == true
+                  && Shortcut.conflictForSummon(Shortcut.standard) == nil,
+                  "The summon key cannot be ⌃H while Hold has it")
+
+        var held: [UUID] = []
+        keys.onHold = { held.append($0) }
+        keys.pickNewest()
+        guard let newID = keys.picked?.id else { throw CheckFailed(message: "Nothing was picked") }
+        keys.perform(.copy)
+        try check(pasteboard.string(forType: .string) == "linekey newest words", "Copy's key copies the pick")
+        keys.perform(.hold)
+        try check(held == [newID], "Hold's key holds the pick")
+        keys.clearPick()
+        keys.openBasket()
+        keys.pickBasket(old)
+        keys.perform(.hold)
+        let back = keys.items.first { $0.url == old && !$0.falling }
+        try check(back != nil && held.last == back?.id && keys.basketCards.isEmpty && !keys.basketRows.contains { $0.url == old },
+                  "With the list open, Hold brings the basket's pick back onto the line and holds the card there")
+        pump(0.7); keys.closeGaps()
+        guard keys.basketRows.contains(where: { $0.url == mid }) else { throw CheckFailed(message: "The middle note did not fall") }
+        let live = keys.liveCount
+        keys.pickBasket(mid)
+        keys.perform(.takeDown)
+        pump(0.7); keys.closeGaps()
+        try check(!history.contains(mid) && keys.liveCount == live && !keys.basketRows.contains { $0.url == mid },
+                  "Take down's key takes the basket's pick out, and nothing else leaves the line for it")
+        let last = try adoptedNote("lk-last", "linekey last words")
+        _ = keys.hang(last, quietly: true)
+        pump(0.7); keys.closeGaps(); keys.refreshBasket()
+        guard keys.basketRows.contains(where: { $0.url == new }) else { throw CheckFailed(message: "The newest note did not fall") }
+        keys.pickBasket(new)
+        keys.perform(.openLink)
+        try check(keys.liveCount == live && keys.basketRows.contains { $0.url == new } && !keys.items.contains { $0.url == new && !$0.falling },
+                  "A key for something the item has not — Open Link on a note — leaves it in the basket")
+        keys.closeBasket()
     }
 
     /// Review #14: Tab narrows by kind before the line's width cuts the

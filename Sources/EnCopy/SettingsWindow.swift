@@ -17,6 +17,8 @@ struct SettingsActions {
     /// Records a new shortcut; calls back once recording ends, whatever
     /// came of it, so the row can show the one now in use (T-068).
     var changeShortcut: (@escaping () -> Void) -> Void
+    /// The same for a key of your own while the line is down (T-085).
+    var changeLineKey: (LineAction, @escaping () -> Void) -> Void
     var toggleLaunchAtLogin: () -> Void
     var soundOn: () -> Bool
     var setSoundOn: (Bool) -> Void
@@ -299,6 +301,23 @@ struct SettingsView: View {
                         ForEach(Line.keepChoices, id: \.self) { n in Text(String(format: L("%d photos"), n)).tag(n) }
                     }
                     .labelsHidden().fixedSize()
+                }
+            }
+            lineKeys
+        }
+    }
+
+    /// T-085: keys of your own for what a card's menu does, none until you
+    /// give one; they work only while the line is down, on the pick.
+    private var lineKeys: some View {
+        SettingsSheet(title: L("Keys while the line is down")) {
+            SettingsRow(nil, detail: L("None has a key until you give it one. They work only after you bring the line down, on the picked item.")) {
+                EmptyView()
+            }
+            ForEach(LineAction.allCases, id: \.self) { action in
+                SettingsRow(action.title, detail: { _ = model.version; return action.shortcut?.display ?? L("None") }(),
+                            last: action == LineAction.allCases.last) {
+                    Button(L("Set…")) { model.actions.changeLineKey(action) { model.reload() } }
                 }
             }
         }
