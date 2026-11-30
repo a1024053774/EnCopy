@@ -1833,6 +1833,8 @@ public static class Program
         Directory.CreateDirectory(DataFolder.NotesFolder);
         string mdPath = Path.Combine(DataFolder.NotesFolder, "external edit note.md");
         string codePath = Path.Combine(DataFolder.NotesFolder, "external code note.txt");
+        string basketPath = Path.Combine(DataFolder.NotesFolder, "external basket note.txt");
+        string basketNewerPath = Path.Combine(DataFolder.NotesFolder, "external basket newer.txt");
         File.WriteAllText(mdPath, "plain old title\nold body OLDTOKEN");
         File.WriteAllText(codePath, "plain code note\nnot code yet");
 
@@ -1842,6 +1844,10 @@ public static class Program
         var line = new Line(history);
         line.AddNew(mdPath);
         line.AddNew(codePath);
+        File.WriteAllText(basketPath, "basket old title\nBASKETOLD");
+        File.WriteAllText(basketNewerPath, "basket newer title\nBASKETNEWER");
+        history.Record(basketPath, usedAt: DateTime.Now.AddMinutes(-2));
+        history.Record(basketNewerPath, usedAt: DateTime.Now.AddMinutes(-1));
         var mdBefore = line.ShownItems.First(n => string.Equals(n.FilePath, mdPath, StringComparison.OrdinalIgnoreCase));
         var codeBefore = line.ShownItems.First(n => string.Equals(n.FilePath, codePath, StringComparison.OrdinalIgnoreCase));
         line.PickCard(mdBefore, extendSelection: false);
@@ -1921,6 +1927,38 @@ public static class Program
         Check(removed, "Deleting a note externally removes it from the line and history after the debounce");
         Check(line.SelectedPaths.Contains(Path.GetFullPath(codePath)) && !line.SelectedPaths.Contains(Path.GetFullPath(mdPath)),
             "Deleting one note keeps the surviving selection and drops only the missing path");
+
+        line.OpenBasket();
+        Check(line.BasketPicked is not null && string.Equals(line.BasketPicked.FilePath, basketNewerPath, StringComparison.OrdinalIgnoreCase),
+            "Test setup starts on the newer basket row");
+        Check(line.MoveBasketPick(1) && line.BasketPicked is not null && string.Equals(line.BasketPicked.FilePath, basketPath, StringComparison.OrdinalIgnoreCase),
+            "Test setup moves the pick to a non-first basket-only note");
+        Check(line.BasketPicked!.FullText.Contains("BASKETOLD", StringComparison.Ordinal),
+            "Basket pick starts with the old note text");
+
+        File.WriteAllText(basketPath, "basket new title\nBASKETNEW");
+        bool basketRowRefreshed = false;
+        var basketSw = Stopwatch.StartNew();
+        while (basketSw.ElapsedMilliseconds < 2500)
+        {
+            var rowNote = line.BasketGroups
+                .SelectMany(g => g.Rows)
+                .Select(r => r.Note)
+                .FirstOrDefault(n => string.Equals(n.FilePath, basketPath, StringComparison.OrdinalIgnoreCase));
+            if (rowNote?.FullText.Contains("BASKETNEW", StringComparison.Ordinal) == true)
+            {
+                basketRowRefreshed = true;
+                break;
+            }
+            Thread.Sleep(25);
+        }
+        Check(basketRowRefreshed, "External edit rebuilds the basket row with the new note text");
+        Check(line.BasketPicked is not null &&
+            string.Equals(line.BasketPicked.FilePath, basketPath, StringComparison.OrdinalIgnoreCase) &&
+            line.BasketPicked.FullText.Contains("BASKETNEW", StringComparison.Ordinal),
+            "The same picked basket path refreshes instead of keeping stale text or jumping to the first row");
+        Check(line.ResolveActiveBasketNote()?.FullText.Contains("BASKETNEW", StringComparison.Ordinal) == true,
+            "Actions on the picked basket note use the refreshed text");
     }
 
     private static void TestFilesImagesAppRulesAndRetentionContract(string? previewDir)

@@ -1575,11 +1575,11 @@ public sealed class Line : INotifyPropertyChanged
         }
 
         var flat = FlattenBasketNotes();
-        if (BasketPicked is null ||
-            !flat.Any(n => string.Equals(Path.GetFullPath(n.FilePath), Path.GetFullPath(BasketPicked.FilePath), StringComparison.OrdinalIgnoreCase)))
-        {
-            BasketPicked = flat.FirstOrDefault();
-        }
+        var pickedFull = BasketPicked is null ? null : Path.GetFullPath(BasketPicked.FilePath);
+        BasketPicked = pickedFull is null
+            ? flat.FirstOrDefault()
+            : flat.FirstOrDefault(n => string.Equals(Path.GetFullPath(n.FilePath), pickedFull, StringComparison.OrdinalIgnoreCase))
+              ?? flat.FirstOrDefault();
         OnPropertyChanged(nameof(BasketGroups));
         OnPropertyChanged(nameof(BasketKindCounts));
     }
