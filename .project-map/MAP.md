@@ -4,7 +4,7 @@
 
 EnCopy v1：在 Tendedero 上改出来的剪贴板 App，日常能替代 iCopy。按 [spec](specs/encopy-v1.md) 做完：⌥C 挑一件贴回、篮子与过期和清理、iCopy 的日常件、纸和动画。设计细节在[设计方案 v0.3](../design/encopy-design.html)。
 
-Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为与词汇一致的 Windows 版。按 [Windows 版 spec](specs/encopy-windows.md) 先打通最细端到端，再逐张票补齐绳子、动画、OCR、截图、快速查看、标记、裁剪与应用内更新；后续目标是和 Mac 0.4.4 行为对齐，T-075～T-083 补齐计划后新增差异与逐项对照发现的缺口。
+Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为与词汇一致的 Windows 版。按 [Windows 版 spec](specs/encopy-windows.md) 先打通最细端到端，再逐张票补齐绳子、动画、OCR、截图、快速查看、标记、裁剪与应用内更新；目标是和 Mac 0.4.5 行为对齐：T-075～T-083 补齐到 0.4.4，T-088～T-091 补齐 0.4.5 新增的四件（篮子列表搜绳上、再打开一次弹设置和 Ctrl+W、绳上快捷键、往后滑）。
 
 ## Notes
 
@@ -49,13 +49,13 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 - [#107 更改快捷键后，设置里显示的还是旧快捷键](https://github.com/a1024053774/EnCopy/issues/107) → [T-068](tickets/T-068-shortcut-display.md)
 - [#108 悬停放大只出现一次，绳子收回再叫出来后不再放大](https://github.com/a1024053774/EnCopy/issues/108) → [T-069](tickets/T-069-zoom-while-summoned.md)
 - [#109 搜索框里 ← → 不能移动光标](https://github.com/a1024053774/EnCopy/issues/109) → [T-070](tickets/T-070-search-caret.md)
-- [#122 如何重新打开设置](https://github.com/a1024053774/EnCopy/issues/122) → [T-086](tickets/T-086-reopen-settings.md)、[T-087](tickets/T-087-slide-on.md)
+- [#122 如何重新打开设置](https://github.com/a1024053774/EnCopy/issues/122) → [T-086](tickets/T-086-reopen-settings.md)、[T-087](tickets/T-087-slide-on.md)；Windows [T-089](tickets/T-089-windows-reopen-settings.md)、[T-091](tickets/T-091-windows-slide-on.md)
 
 ## Not yet specified
 
 - 真机：两次走查见各工单。没确认的：⏎ 飞向指针、菜单栏小夹子晃一下（截帧没抓到）、拖出、真的清掉一批再放回。
 - 产品页 `docs/index.html` 跟发布走，现在写的是 0.4.5。
-- Windows 版还没有 Mac 0.4.5 的四件（T-084～T-087）：要不要跟、什么时候跟，还没定。
+- Windows 版怎么发、什么时候发（跟 Mac 放进同一个 Release，还是先发预发布）还没定；Windows 至今没有发过包，应用内更新也还没对着真的 Release 走过。
 
 ## Out of scope
 
