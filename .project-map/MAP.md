@@ -49,6 +49,7 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 - [#107 更改快捷键后，设置里显示的还是旧快捷键](https://github.com/a1024053774/EnCopy/issues/107) → [T-068](tickets/T-068-shortcut-display.md)
 - [#108 悬停放大只出现一次，绳子收回再叫出来后不再放大](https://github.com/a1024053774/EnCopy/issues/108) → [T-069](tickets/T-069-zoom-while-summoned.md)
 - [#109 搜索框里 ← → 不能移动光标](https://github.com/a1024053774/EnCopy/issues/109) → [T-070](tickets/T-070-search-caret.md)
+- [#122 如何重新打开设置](https://github.com/a1024053774/EnCopy/issues/122) → [T-086](tickets/T-086-reopen-settings.md)、[T-087](tickets/T-087-slide-on.md)
 
 ## Not yet specified
 
@@ -67,8 +68,8 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 
 | Doc | Covers | Verified |
 | --- | --- | --- |
-| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | 0c2e925 |
+| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | 1c96e50 |
 | [README.md](../README.md) | `scripts/**`, `Package.swift` | 57a429e |
 | [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | 57a429e |
-| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | dba2088 |
+| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | 1c96e50 |
 | [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | 57a429e |
