@@ -274,3 +274,6 @@
 "Arrows, Return, Tab, Delete and Escape stay with the line" = "Arrows, Return, Tab, Delete and Escape stay with the line";
 "%@ already does something while the line is down" = "%@ already does something while the line is down";
 "%@ brings the line down" = "%@ brings the line down";
+
+/* Sliding on into the basket (T-087) */
+"Basket" = "Basket";
