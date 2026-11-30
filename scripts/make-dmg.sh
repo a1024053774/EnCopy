@@ -1,12 +1,18 @@
 #!/bin/bash
 # Builds EnCopy.app and packs it into a disk image for releases.
 # Usage: scripts/make-dmg.sh
+#
+# One image, named EnCopy.dmg, whatever the version: the in-app update looks
+# for exactly that name in the newest release (T-053), and the download links
+# on the product page and in the README point at
+#   https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg
+# The app inside is universal, Apple silicon and Intel in one binary.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 EDITION=daily scripts/build-app.sh release
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' build/EnCopy.app/Contents/Info.plist)"
-DMG="build/EnCopy-$VERSION.dmg"
+DMG="build/EnCopy.dmg"
 NAME="EnCopy"
 
 WORK="$(mktemp -d)"
@@ -84,10 +90,5 @@ if [ -n "$IDENTITY" ]; then
   fi
 fi
 
-# The same image under a name without the version, uploaded to every release
-# beside the versioned one, so this link always downloads the newest:
-#   https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg
-LATEST="$(dirname "$DMG")/EnCopy.dmg"
-cp -f "$DMG" "$LATEST"
-echo "Copied to $LATEST. Publish both:"
-echo "  gh release create v$VERSION \"$DMG\" \"$LATEST\" ..."
+echo "Publish it:"
+echo "  gh release create v$VERSION \"$DMG\" ..."
