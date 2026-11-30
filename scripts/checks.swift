@@ -430,6 +430,7 @@ struct CheckFailed: Error { let message: String }
         try checkFilesRespectImages()
         try checkRecopyComesBack()
         try checkBasketListSearch()
+        try checkCloseKeys()
         try checkKindBeforeLimit()
         try checkKeptImageSearchOnLine()
         try checkQuickLookOrder()
@@ -1775,6 +1776,37 @@ struct CheckFailed: Error { let message: String }
         try check(shelves.basketRows.isEmpty && shelves.basketGroups.isEmpty, "Tab to Images leaves out the line's note too")
         shelves.kindFilter = nil
         shelves.query = ""; shelves.closeBasket()
+    }
+
+    /// T-086: while the line is down ⌘W tucks it away and ⌘, opens
+    /// Settings; ⌘W closes EnCopy's own windows that have a close button,
+    /// never a borderless panel.
+    func checkCloseKeys() throws {
+        let bar = SearchBar(line: line())
+        var ended = 0, settings = 0
+        bar.onEnd = { ended += 1 }
+        bar.onSettings = { settings += 1 }
+        func press(_ chars: String, _ code: Int, _ flags: NSEvent.ModifierFlags) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                             context: nil, characters: chars, charactersIgnoringModifiers: chars,
+                             isARepeat: false, keyCode: UInt16(code))!
+        }
+        try check(bar.takes(press("w", kVK_ANSI_W, .command), composing: false) && ended == 1 && settings == 0,
+                  "⌘W while the line is down tucks it away")
+        try check(bar.takes(press(",", kVK_ANSI_Comma, .command), composing: false) && settings == 1 && ended == 1,
+                  "⌘, while the line is down opens Settings")
+        try check(!bar.takes(press("w", kVK_ANSI_W, [.command, .shift]), composing: false)
+                  && !bar.takes(press("w", kVK_ANSI_W, []), composing: false) && ended == 1,
+                  "⇧⌘W and a plain w stay with the field")
+        let titled = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled, .closable],
+                              backing: .buffered, defer: true)
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        try check(CommandW.closes(press("w", kVK_ANSI_W, .command), in: titled), "⌘W closes a window with a close button")
+        try check(!CommandW.closes(press("w", kVK_ANSI_W, .command), in: panel), "⌘W leaves a panel without one alone")
+        try check(!CommandW.closes(press("w", kVK_ANSI_W, [.command, .shift]), in: titled)
+                  && !CommandW.closes(press("w", kVK_ANSI_W, []), in: titled)
+                  && !CommandW.closes(press("w", kVK_ANSI_W, .command), in: nil),
+                  "⇧⌘W, a plain w, or no window in front close nothing")
     }
 
     /// Review #14: Tab narrows by kind before the line's width cuts the

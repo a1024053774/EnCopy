@@ -129,6 +129,18 @@ struct Shortcut: Equatable {
     }
 }
 
+/// ⌘W in EnCopy's own windows (T-086). An app that lives in the menu bar
+/// has no File menu to give it, so EnCopy closes them itself: the ones with
+/// a close button — Settings, Clean Up History, What's New — and never a
+/// borderless panel such as the line or its search field.
+enum CommandW {
+    static func closes(_ event: NSEvent, in window: NSWindow?) -> Bool {
+        guard event.type == .keyDown, let window, window.styleMask.contains(.closable) else { return false }
+        return event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command
+            && event.charactersIgnoringModifiers?.lowercased() == "w"
+    }
+}
+
 /// Asks for a new shortcut in a small window: the next key press with
 /// Command, Control or Option becomes it. Escape cancels and Delete leaves
 /// the line without a shortcut.
