@@ -275,3 +275,9 @@
 
 /* Sliding on into the basket (T-087) */
 "Basket" = "篮子";
+
+/* What's new in 0.4.5 */
+"Swipe sideways on a full line and the basket's items hang on past its end; the papers bunched at each end show there is more." = "绳子挂满后在绳上左右滑，篮子里的接着挂过来；两头挤着的纸告诉你那边还有。";
+"With the basket list open, typing finds what hangs on the line too, at the top under On the line." = "按 ↓ 打开篮子列表再打字，绳上的也搜得到，排在最上面「绳上」一组。";
+"Give what a card's menu does — Hold, Markup, Show in Finder and more — keys of your own in Settings → The line. None has one until you set it." = "右键菜单里的拿在手上、标记、在访达中显示这些事，能在设置 → 晾衣绳里自己设快捷键，默认都没有。";
+"Menu bar icon hidden? Open EnCopy again and Settings opens. ⌘W closes EnCopy's windows and tucks the line away." = "菜单栏图标被挤掉时，再打开一次 EnCopy 就弹出设置；⌘W 能关窗口，也能收起绳子。";

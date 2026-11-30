@@ -277,3 +277,9 @@
 
 /* Sliding on into the basket (T-087) */
 "Basket" = "Basket";
+
+/* What's new in 0.4.5 */
+"Swipe sideways on a full line and the basket's items hang on past its end; the papers bunched at each end show there is more." = "Swipe sideways on a full line and the basket's items hang on past its end; the papers bunched at each end show there is more.";
+"With the basket list open, typing finds what hangs on the line too, at the top under On the line." = "With the basket list open, typing finds what hangs on the line too, at the top under On the line.";
+"Give what a card's menu does — Hold, Markup, Show in Finder and more — keys of your own in Settings → The line. None has one until you set it." = "Give what a card's menu does — Hold, Markup, Show in Finder and more — keys of your own in Settings → The line. None has one until you set it.";
+"Menu bar icon hidden? Open EnCopy again and Settings opens. ⌘W closes EnCopy's windows and tucks the line away." = "Menu bar icon hidden? Open EnCopy again and Settings opens. ⌘W closes EnCopy's windows and tucks the line away.";

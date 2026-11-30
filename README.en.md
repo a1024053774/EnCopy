@@ -10,7 +10,7 @@ It is a modified version of Alejandro Buján's [Tendedero](https://github.com/al
 
 ## Download
 
-The latest version is [0.4.4](https://github.com/a1024053774/EnCopy/releases/latest). Download [EnCopy.dmg](https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg) and drag EnCopy into Applications. Requires macOS 14 or later; runs on Apple silicon and Intel.
+The latest version is [0.4.5](https://github.com/a1024053774/EnCopy/releases/latest). Download [EnCopy.dmg](https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg) and drag EnCopy into Applications. Requires macOS 14 or later; runs on Apple silicon and Intel.
 
 From 0.4.2 on, EnCopy updates itself from inside the app. Versions 0.4.1 and earlier (see the menu bar icon → About EnCopy) never tell you about updates: download the DMG once more and install it over the old one, and you won't need to again.
 
@@ -30,7 +30,9 @@ xattr -dr com.apple.quarantine /Applications/EnCopy.app
 
 Press ⌥C and the line drops onto the screen the pointer is on and takes the keyboard; ← → picks an item, and ⏎ pastes it back into the front app. Pasting directly needs the Accessibility permission; without it, ⏎ only copies, and you press ⌘V. Double-clicking a card pastes it too.
 
-⌥C is the only global shortcut. Every other key works only while the line has the keyboard: Tab shows one kind (text, links, images, files), ⇧⏎ pastes words only, ⌘Y opens Quick Look, ⌘P pins.
+⌥C is the only global shortcut. Every other key works only while the line has the keyboard: Tab shows one kind (text, links, images, files), ⇧⏎ pastes words only, ⌘Y opens Quick Look, ⌘P pins, ⌘W tucks the line away, ⌘, opens Settings. What a card's menu does — Copy, Hold, Markup, Show in Finder and more — can have keys of your own in Settings → The line; none has one until you set it, and they too work only while the line has the keyboard.
+
+If the menu bar icon is crowded out or behind the notch, open EnCopy again (from Finder, Spotlight or Launchpad) and Settings opens. ⌘W closes EnCopy's own windows.
 
 ### Copy, and it hangs: one paper per kind
 
@@ -49,10 +51,10 @@ Text, links and code you copy are recorded out of the box, files copied in Finde
 
 <img src="docs/shots/basket-en.png" width="600" alt="The basket list: chips All 6, Text 2, Links 1, Images 3 on top; rows grouped Today, Yesterday, This week, October, each with a kind tag; image rows show a thumbnail and the words read from them">
 
-When the line is full, the oldest item falls into the basket instead of the Trash; screenshots and copied images that EnCopy keeps do too. After ⌥C, typing searches all the text on the line and in the basket, and ⏎ pastes the picked result:
+When the line is full, the oldest item falls into the basket instead of the Trash; screenshots and copied images that EnCopy keeps do too. Swipe sideways on the line with two fingers (or turn the mouse wheel) and, past the line's oldest item, the basket's hang on, the most recently used first, after a small “Basket” tag; papers bunched at each end show there is more that way, a thicker bunch for more. Click one from the basket and it goes back to the head of the line. After ⌥C, typing searches all the text on the line and in the basket, and ⏎ pastes the picked result:
 
 - Pictures are found by the text read from them; pictures and videos from Finder by their file names.
-- After ⌥C, a basket handle hangs at the lower right of the line: "Basket N ↓". Press ↓ or click it and the basket opens as a list, newest first all the way back, grouped by today, yesterday, this week, then by month; each row is a strip of its own paper, in the theme; chips above the list, "All / Text / Links / Images" with counts, narrow it by kind. ↑↓ go row by row, ← → jump a group, typing and Tab narrow the list, ⏎ pastes, ⌘P pins it back on the line.
+- After ⌥C, a basket handle hangs at the lower right of the line: "Basket N ↓". Press ↓ or click it and the basket opens as a list, newest first all the way back, grouped by today, yesterday, this week, then by month; each row is a strip of its own paper, in the theme; chips above the list, "All / Text / Links / Images" with counts, narrow it by kind. ↑↓ go row by row, ← → jump a group, typing and Tab narrow the list (with words typed, matches on the line come first, under “On the line”), ⏎ pastes, ⌘P pins it back on the line.
 
 ### Seven themes
 

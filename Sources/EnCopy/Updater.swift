@@ -327,7 +327,12 @@ enum WhatsNew {
     }
 
     static var entries: [String: Entry] {
-        ["0.4.4": Entry(points: [L("New seasonal theme, Christmas: a holly garland with fairy lights, candy-cane pegs and greeting cards. It is in Settings → Appearance."),
+        ["0.4.5": Entry(points: [L("Swipe sideways on a full line and the basket's items hang on past its end; the papers bunched at each end show there is more."),
+                                 L("With the basket list open, typing finds what hangs on the line too, at the top under On the line."),
+                                 L("Give what a card's menu does — Hold, Markup, Show in Finder and more — keys of your own in Settings → The line. None has one until you set it."),
+                                 L("Menu bar icon hidden? Open EnCopy again and Settings opens. ⌘W closes EnCopy's windows and tucks the line away.")],
+                        theme: nil),
+         "0.4.4": Entry(points: [L("New seasonal theme, Christmas: a holly garland with fairy lights, candy-cane pegs and greeting cards. It is in Settings → Appearance."),
                                  L("With any theme but Paper, a file copied in Finder now shows its name, not “Copied ….files”.")],
                         theme: .christmas)]
     }
