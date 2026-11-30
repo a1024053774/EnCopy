@@ -29,6 +29,8 @@ final class SearchBar: NSObject, NSWindowDelegate {
     var onVertical: (Int) -> Void = { _ in }
     /// ⌘↓ in the list: open or close the picked stack of files (T-050).
     var onToggleStack: () -> Void = {}
+    /// ⌘,: the line goes up and Settings opens, as the menu's item says (T-086).
+    var onSettings: () -> Void = {}
 
     var isShown: Bool { panel.isVisible }
     /// Whether `window` is the search field's own panel.
@@ -89,7 +91,7 @@ final class SearchBar: NSObject, NSWindowDelegate {
     }
 
     /// ← and → pick along the line instead of moving the caret; ⇧⏎, ⌘P and
-    /// ⌘Y act on the pick. Returns
+    /// ⌘Y act on the pick; ⌘W tucks the line away and ⌘, opens Settings. Returns
     /// whether the key was taken. Not while an input method is composing:
     /// the arrows then belong to it. Nor while the caret is inside what was
     /// typed (`caretAtEnd` false: put there with a click, ⌥← or ⌘←): the
@@ -102,6 +104,9 @@ final class SearchBar: NSObject, NSWindowDelegate {
         if mods == .shift, event.keyCode == UInt16(kVK_Return) || event.keyCode == UInt16(kVK_ANSI_KeypadEnter) { onPlainReturn(); return true }
         if mods == .command, key == "p" { onPin(); return true }
         if mods == .command, key == "y" { onQuickLook(); return true }
+        // T-086: ⌘W tucks the line away, as Escape does with nothing typed.
+        if mods == .command, key == "w" { onEnd(); return true }
+        if mods == .command, key == "," { onSettings(); return true }
         if mods == .command, event.keyCode == UInt16(kVK_DownArrow), line.basketOpen { onToggleStack(); return true }
         if event.keyCode == UInt16(kVK_Tab), mods.isEmpty || mods == .shift { onTab(mods == .shift ? -1 : 1); return true }
         guard mods.isEmpty else { return false }

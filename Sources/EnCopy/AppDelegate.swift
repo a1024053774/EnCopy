@@ -29,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var mouseTimer: Timer?
     /// Once a minute: copies whose own time ran out are cleared.
     private var expiryTimer: Timer?
+    /// Keeps ⌘W closing EnCopy's own windows (T-086).
+    private var closeKeyMonitor: Any?
 
     /// Whether the panel is ordered in. It can be in and still tucked away
     /// above the top edge, like an auto-hiding Dock.
@@ -70,6 +72,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static var peeksAtNew: Bool {
         get { !UserDefaults.standard.bool(forKey: "quietHang") }
         set { UserDefaults.standard.set(!newValue, forKey: "quietHang") }
+    }
+
+    /// Opened again while it runs — from Finder, Spotlight or Launchpad —
+    /// EnCopy shows Settings: with the menu bar icon crowded out or behind
+    /// the notch, this is the way in (T-086, #122).
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showSettings()
+        return false
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -131,6 +141,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         QuickLook.shared.onClosed = { [weak self] in self?.searchBar.refocus() }
         searchBar.keepsOpen = { QuickLook.shared.isLending }
         searchBar.onEnd = { [weak self] in self?.endSearch(tuckAway: true) }
+        searchBar.onSettings = { [weak self] in
+            self?.endSearch(tuckAway: true)
+            self?.showSettings()
+        }
+        // T-086: ⌘W closes EnCopy's own windows; the search field takes it itself.
+        closeKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard CommandW.closes(event, in: NSApp.keyWindow) else { return event }
+            NSApp.keyWindow?.performClose(nil)
+            return nil
+        }
         paster = Paster(line: line)
         line.onPaste = { [weak self] id in self?.paster.paste(id) }
         paster.tuckAway = { [weak self] in self?.endSearch(tuckAway: true) }
