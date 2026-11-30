@@ -294,37 +294,55 @@ final class Line: ObservableObject {
 
     /// Reads the list: every kept thing not on the line whose file is still
     /// there, or, with words typed, what the history finds for them, however
-    /// far back. Tab's kind narrows both.
+    /// far back, after what matches on the line (T-084). Tab's kind narrows both.
     private func loadBasket(now: Date = Date()) {
         let onLine = onLinePaths
-        let kept = history.kept().filter { !onLine.contains($0.url.standardizedFileURL.path) }
+        let all = history.kept()
+        let kept = all.filter { !onLine.contains($0.url.standardizedFileURL.path) }
         let words = SearchIndex.words(query)
         var rows: [BasketRow]
+        // The line's own matches, as they hang from left to right: what is
+        // typed searches everything, not only the basket (T-084).
+        var lineRows: [BasketRow] = []
         if words.isEmpty {
             rows = kept.sorted { $0.used > $1.used }
                 .map { BasketRow(url: $0.url, used: $0.used, app: $0.app) }
         } else {
-            let byPath = Dictionary(kept.map { ($0.url.standardizedFileURL.path, $0) }, uniquingKeysWith: { a, _ in a })
-            let found = history.search(words, onLine: [], limit: Int.max)
+            let byPath = Dictionary(all.map { ($0.url.standardizedFileURL.path, $0) }, uniquingKeysWith: { a, _ in a })
+            let found = history.search(words, onLine: liveHistoryURLs, limit: Int.max)
             rows = found.basket.compactMap { url in
                 byPath[url.standardizedFileURL.path].map { BasketRow(url: $0.url, used: $0.used, app: $0.app) }
+            }
+            lineRows = hangingInPlace.filter { matches($0, found: found, words: words) }.map { item in
+                let known = byPath[item.url.standardizedFileURL.path]
+                return BasketRow(url: item.url, used: known?.used ?? Note.modificationDate(item.url) ?? now,
+                                 app: known?.app ?? history.app(of: item.url))
             }
         }
         rows = rows.filter { FileManager.default.fileExists(atPath: $0.url.path) }
         // Counted before Tab's kind narrows them, for the chips above the
         // list (T-047); told apart by the words kept, so no file is read.
+        // What hangs is read already: its own kind.
         let texts = history.keptWords()
         var counts: [Kind: Int] = [:]
         var kinds: [URL: Kind] = [:]
+        for row in lineRows {
+            let k = kind(of: row.url)
+            kinds[row.url] = k
+            counts[k, default: 0] += 1
+        }
         for row in rows {
             let k = kind(of: row.url, words: texts[row.url.standardizedFileURL.path] ?? "")
             kinds[row.url] = k
             counts[k, default: 0] += 1
         }
         basketKindCounts = counts
-        basketMatchCount = rows.count
-        if let want = kindFilter { rows = rows.filter { kinds[$0.url] == want } }
-        var groups: [BasketGroup] = []
+        basketMatchCount = lineRows.count + rows.count
+        if let want = kindFilter {
+            rows = rows.filter { kinds[$0.url] == want }
+            lineRows = lineRows.filter { kinds[$0.url] == want }
+        }
+        var groups: [BasketGroup] = lineRows.isEmpty ? [] : [BasketGroup(title: L("On the line"), rows: lineRows)]
         var title: String?
         var run: [BasketRow] = []
         for row in rows {
@@ -336,7 +354,21 @@ final class Line: ObservableObject {
         if let done = title { groups.append(BasketGroup(title: done, rows: run)) }
         basketGroups = groups
         basketCount = kept.count
-        if !rows.contains(where: { $0.url == basketPick }) { basketPick = rows.first?.url }
+        if !basketRows.contains(where: { $0.url == basketPick }) { basketPick = basketRows.first?.url }
+    }
+
+    /// What hangs, left to right as on screen: the pinned, then the newest
+    /// on. Not what is held in your hand: only its empty clip is on the line.
+    private var hangingInPlace: [Pegged] {
+        let live = items.filter { !$0.falling }
+        let pinned = live.prefix { $0.kept }.count
+        return (Array(live.prefix(pinned)) + live.dropFirst(pinned).reversed()).filter { !$0.held }
+    }
+
+    /// Everything on the line that the history also keeps: notes, EnCopy's
+    /// own pictures, lists of files. The rest is searched through the index.
+    private var liveHistoryURLs: [URL] {
+        items.filter { !$0.falling && (isText($0.url) || isKeptImage($0.url) || isFileList($0.url)) }.map(\.url)
     }
 
     /// The list again, after the line changed under it (something pinned
@@ -496,10 +528,12 @@ final class Line: ObservableObject {
 
     /// The list's pick as a card the line's own actions take: pasting,
     /// copying and pinning bring it back onto the line as the newest, as
-    /// they do for any basket card.
+    /// they do for any basket card. A row of what hangs (T-084) is the card
+    /// on the line itself.
     func basketPickCard() -> UUID? {
         guard let picked = basketPick, !(isFileList(picked) && FileList.present(picked).isEmpty) else { return nil }
         let url = basketSubPickList() ?? picked
+        if let hanging = items.first(where: { $0.url == url && !$0.falling }) { return hanging.id }
         if let card = basketCards.first(where: { $0.url == url }) { return card.id }
         guard let thumb = makeThumbnail(url) else { return nil }
         let card = Pegged(url: url, thumb: thumb)
@@ -554,12 +588,17 @@ final class Line: ObservableObject {
     /// Whether a line item matches the words being searched: a note through
     /// the history's answer, anything else through the index, as before.
     private func matches(_ item: Pegged) -> Bool {
+        matches(item, found: searchFound, words: SearchIndex.words(query))
+    }
+
+    /// The same, against a given answer of the history: the line's or the list's.
+    private func matches(_ item: Pegged, found: History.Found, words: [String]) -> Bool {
         // EnCopy's own pictures too: the history keeps the words read from the
         // original, which a shrunk thumbnail can no longer show (review #8).
         if isText(item.url) || isKeptImage(item.url) || isFileList(item.url) {
-            return searchFound.onLine.contains(item.url) || search.matches(item.url, SearchIndex.words(query))
+            return found.onLine.contains(item.url) || search.matches(item.url, words)
         }
-        return search.matches(item.url, SearchIndex.words(query))
+        return search.matches(item.url, words)
     }
 
     /// The search's basket half and counters, kept by the last query: run
@@ -569,8 +608,7 @@ final class Line: ObservableObject {
     private func recomputeSearch() {
         if basketOpen { loadBasket(); return }
         let words = SearchIndex.words(query)
-        // Everything on the line that the history also keeps: notes, EnCopy's own pictures, lists of files.
-        let liveText = items.filter { !$0.falling && (isText($0.url) || isKeptImage($0.url) || isFileList($0.url)) }.map(\.url)
+        let liveText = liveHistoryURLs
         var lineMatches = 0
         if words.isEmpty {
             basketCards = []

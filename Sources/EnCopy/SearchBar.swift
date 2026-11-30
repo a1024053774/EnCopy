@@ -195,7 +195,7 @@ private struct SearchField: View {
                     .background(Capsule().fill(Color.accentColor.opacity(0.18)))
                     .fixedSize()
             }
-            TextField(line.basketOpen ? L("Type to narrow the basket") : L("Search all history"), text: $line.query)
+            TextField(line.basketOpen ? L("Type to search the line and the basket") : L("Search all history"), text: $line.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
                 .focused($focused)
