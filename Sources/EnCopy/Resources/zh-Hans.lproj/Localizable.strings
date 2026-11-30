@@ -272,3 +272,6 @@
 "Arrows, Return, Tab, Delete and Escape stay with the line" = "方向键、回车、Tab、删除和 Esc 留给绳子用";
 "%@ already does something while the line is down" = "%@ 在绳子打开时已经有用处";
 "%@ brings the line down" = "%@ 是叫出绳子的键";
+
+/* Sliding on into the basket (T-087) */
+"Basket" = "篮子";

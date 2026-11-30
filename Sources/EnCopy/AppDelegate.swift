@@ -924,8 +924,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let flipped = CGPoint(x: local.x, y: panel.frame.height - local.y)
         var overPhoto = line.hitRects.values.contains { $0.insetBy(dx: -4, dy: -4).contains(flipped) }
         // A line longer than the screen also takes the band the photos hang
-        // in, gaps included, so a swipe anywhere along it moves it.
-        if !overPhoto, line.items.count > line.visibleCount, Line.keepOnLine != nil {
+        // in, gaps included, so a swipe anywhere along it moves it; so does
+        // a full line, which slides on into the basket (T-087).
+        if !overPhoto, (line.items.count > line.visibleCount && Line.keepOnLine != nil)
+            || (line.slidesOn && line.basketCount > 0) || !line.trail.isEmpty {
             let band = line.hitRects.values.reduce(CGRect.null) { $0.union($1) }
             overPhoto = !band.isNull && flipped.y >= band.minY - 4 && flipped.y <= band.maxY + 4
         }

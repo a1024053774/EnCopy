@@ -432,6 +432,7 @@ struct CheckFailed: Error { let message: String }
         try checkBasketListSearch()
         try checkCloseKeys()
         try checkLineKeys()
+        try checkSlideOn()
         try checkKindBeforeLimit()
         try checkKeptImageSearchOnLine()
         try checkQuickLookOrder()
@@ -1901,6 +1902,76 @@ struct CheckFailed: Error { let message: String }
         try check(keys.liveCount == live && keys.basketRows.contains { $0.url == new } && !keys.items.contains { $0.url == new && !$0.falling },
                   "A key for something the item has not — Open Link on a note — leaves it in the basket")
         keys.closeBasket()
+    }
+
+    /// T-087: a full line slides on into the basket. Its papers hang past
+    /// the line's oldest, the most recently used first, after room for the
+    /// tag; → walks on into them; one used comes back to the head; the
+    /// bunches count what is past each end; a search, Tab, tucking away and
+    /// a line no longer full bring the line home.
+    func checkSlideOn() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        UserDefaults.standard.set(true, forKey: "soundOff")
+        let history = History(file: root.appendingPathComponent("slide-on.sqlite"))
+        let slide = Line(pasteboard: pasteboard, desktop: root, history: history)
+        slide.maxItems = 3; slide.visibleCount = 3; slide.revealed = true
+        let notes = try (0..<8).map { try adoptedNote("slide-\($0)", "slide words \($0)") }
+        for note in notes { _ = slide.hang(note, quietly: true) }
+        pump(0.7); slide.closeGaps()
+        let now = Date()
+        for (i, note) in notes.prefix(5).enumerated() { history.setUsed(note, now.addingTimeInterval(Double(i - 100))) }
+        slide.revealed = false; slide.revealed = true
+        let width: CGFloat = 1000, s = Layout.spacing
+        func x(_ url: URL) -> CGFloat? {
+            let all = slide.shown
+            guard let i = all.firstIndex(where: { $0.url == url }) else { return nil }
+            return Layout.x(index: i, count: all.count, width: width, visible: slide.visibleCount, scroll: slide.scroll,
+                            pinned: slide.layoutPinned, scrolls: slide.scrolls, trailFrom: slide.trailFrom)
+        }
+        try check(slide.basketCount == 5 && slide.trail.isEmpty && slide.bunches(width: width) == (0, 5),
+                  "Before sliding, the basket's five are bunched at the right end of a full line")
+        slide.scroll(by: s * 2)
+        try check(slide.trail.map(\.url) == [notes[4], notes[3], notes[2], notes[1], notes[0]],
+                  "Sliding on hangs the basket's papers past the line's oldest, the most recently used first")
+        guard let oldestX = x(notes[5]), let firstX = x(notes[4]), let secondX = x(notes[3]) else {
+            throw CheckFailed(message: "The papers are not all shown")
+        }
+        try check(abs(firstX - oldestX - (s + Layout.trailGap)) < 0.5 && abs(secondX - firstX - s) < 0.5 && slide.scroll == s * 2,
+                  "The basket's first hangs right of the line's oldest with room for the tag; the rest a place apart")
+        try check(slide.bunches(width: width) == (2, 3), "Two slid past bunch on the left, three still to come on the right")
+        slide.scroll(by: 10_000)
+        try check(slide.scroll == 5 * s + Layout.trailGap && slide.bunches(width: width) == (5, 0),
+                  "At the far end it stops: none left on the right, five on the left")
+        slide.revealed = false
+        try check(!slide.trail.isEmpty, "Going up, the basket's papers stay while the line slides out of sight")
+        slide.revealed = true
+        try check(slide.trail.isEmpty && slide.scroll == 0, "Brought down again, the line starts at home without the basket's papers")
+        slide.pickNewest(); slide.movePick(1); slide.movePick(1)
+        try check(slide.picked?.url == notes[5] && slide.trail.isEmpty, "← → walk the line to its oldest first")
+        slide.movePick(1)
+        try check(slide.picked?.url == notes[4] && slide.scroll == s + Layout.trailGap,
+                  "→ past the line's oldest goes on to the basket's first, and the line slides to show it")
+        guard let card = slide.picked?.id else { throw CheckFailed(message: "Nothing picked") }
+        slide.copy(card)
+        pump(0.7); slide.closeGaps()
+        try check(slide.items.filter { !$0.falling }.last?.url == notes[4] && slide.trail.isEmpty && slide.scroll == 0
+                  && pasteboard.string(forType: .string) == "slide words 4",
+                  "Copied, the basket's paper comes back to the head and the line slides home")
+        slide.revealed = false; slide.revealed = true
+        slide.scroll(by: s * 2)
+        slide.query = "slide"
+        try check(slide.trail.isEmpty && slide.scroll == 0, "A search brings the line home")
+        slide.query = ""
+        slide.scroll(by: s * 2)
+        slide.kindFilter = .text
+        try check(slide.trail.isEmpty && slide.scroll == 0, "So does Tab")
+        slide.kindFilter = nil
+        guard let newest = slide.items.last(where: { !$0.falling })?.id else { throw CheckFailed(message: "Empty line") }
+        slide.discard(newest)
+        pump(0.7); slide.closeGaps()
+        slide.scroll(by: s * 2)
+        try check(slide.liveCount == 2 && slide.trail.isEmpty && slide.scroll == 0 && slide.bunches(width: width) == (0, 0),
+                  "A line not full does not slide, and nothing is bunched")
     }
 
     /// Review #14: Tab narrows by kind before the line's width cuts the

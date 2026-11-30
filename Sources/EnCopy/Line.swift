@@ -37,7 +37,10 @@ struct Pegged: Identifiable, Equatable {
 /// The files never move. The line is only a view onto them.
 @MainActor
 final class Line: ObservableObject {
-    @Published private(set) var items: [Pegged] = []
+    @Published private(set) var items: [Pegged] = [] {
+        // A line no longer full has nothing of the basket past its end (T-087).
+        didSet { if !trail.isEmpty, !slidesOn { dropTrail() } }
+    }
     @Published private(set) var gust = 0
     @Published private(set) var copiedIDs: Set<UUID> = []
     @Published private(set) var selectedIDs: Set<UUID> = []
@@ -50,7 +53,9 @@ final class Line: ObservableObject {
             guard revealed != oldValue else { return }
             gustWork?.cancel()
             gustWork = nil
-            if revealed { scheduleGust(); refreshNotes(); countBasket() }
+            // Coming down, it starts at home: the basket's papers from the
+            // last slide went back while it was out of sight (T-087).
+            if revealed { dropTrail(); scheduleGust(); refreshNotes(); countBasket() }
         }
     }
 
@@ -124,7 +129,7 @@ final class Line: ObservableObject {
     let search = SearchIndex()
     /// What is typed in the search field under the line.
     @Published var query = "" {
-        didSet { lastKeyAt = Date(); recomputeSearch() }
+        didSet { lastKeyAt = Date(); if isSearching { dropTrail() }; recomputeSearch() }
     }
 
     /// When a key last acted on the line: typing, picking, Tab, ↓. The
@@ -184,7 +189,11 @@ final class Line: ObservableObject {
         if basketOpen { return items }
         let words = SearchIndex.words(query)
         let fits = { (p: Pegged) in self.kindFilter == nil || self.kind(of: p.url) == self.kindFilter }
-        guard !words.isEmpty else { return kindFilter == nil ? items : items.filter { $0.falling || fits($0) } }
+        guard !words.isEmpty else {
+            if kindFilter != nil { return items.filter { $0.falling || fits($0) } }
+            // The basket's papers past the line's oldest, when you slide on (T-087).
+            return trail.isEmpty ? items : Array(items.prefix(pinnedLead)) + trail.reversed() + items.dropFirst(pinnedLead)
+        }
         return basketCards.filter(fits) + items.filter { $0.falling || (matches($0) && fits($0)) }
     }
 
@@ -251,6 +260,7 @@ final class Line: ObservableObject {
     func openBasket() {
         guard !basketOpen else { return }
         lastKeyAt = Date()
+        dropTrail()
         basketOpen = true
         clearPick()
         loadBasket()
@@ -557,7 +567,10 @@ final class Line: ObservableObject {
     /// Tab while summoned narrows the line to one kind; nil shows them all.
     @Published var kindFilter: Kind? {
         // The basket's cards are picked by kind first (review #14).
-        didSet { if kindFilter != oldValue, isSearching || basketOpen { recomputeSearch() } }
+        didSet {
+            if kindFilter != nil { dropTrail() }
+            if kindFilter != oldValue, isSearching || basketOpen { recomputeSearch() }
+        }
     }
 
     /// Whether a URL is of the kind Tab narrowed to.
@@ -641,15 +654,29 @@ final class Line: ObservableObject {
 
     /// A card the search shows from the basket: kept, not on the line.
     func isInBasket(_ id: UUID) -> Bool {
-        basketCards.contains { $0.id == id }
+        basketCard(id) != nil
+    }
+
+    /// A card of the basket's, hung for a search or past the line's end (T-087).
+    private func basketCard(_ id: UUID) -> Pegged? {
+        basketCards.first { $0.id == id } ?? trail.first { $0.id == id }
     }
 
     /// A basket card used again — copied, pasted, taken down — comes back
     /// onto the line as the newest, keeping its card and everything it
     /// knows. Not searching, there is no basket to reclaim from.
     private func reclaim(_ id: UUID, makingRoom: Bool = true) {
-        guard let i = basketCards.firstIndex(where: { $0.id == id }) else { return }
-        let item = basketCards.remove(at: i)
+        let item: Pegged
+        if let i = basketCards.firstIndex(where: { $0.id == id }) {
+            item = basketCards.remove(at: i)
+        } else if let i = trail.firstIndex(where: { $0.id == id }) {
+            // Back at the head, the line slides home; what hangs past its
+            // end is read again when you next slide on.
+            item = trail.remove(at: i)
+            dropTrail()
+        } else {
+            return
+        }
         // Like hang: sweep fallen, the newest end, room made when asked.
         sweepFallen()
         items.append(item)
@@ -741,6 +768,9 @@ final class Line: ObservableObject {
         items.append(item)
         keep(url)
         scroll = 0
+        // The oldest is about to fall into the basket: what hangs past the
+        // end is read again next time (T-087).
+        dropTrail()
         // A full line lets the oldest photo fall off the far end. Only one: a
         // line hung on a wider screen keeps its length here instead of losing
         // several photos to a single capture.
@@ -1039,8 +1069,11 @@ final class Line: ObservableObject {
         held = now.timeIntervalSince(lastPickMove) < Motion.keyRepeat
         lastPickMove = now
         lastKeyAt = now
+        guard let current = picked else { return }
+        // → past the last one goes on into the basket (T-087).
+        if step > 0, pickableInPlace.last?.id == current.id { extendTrail(to: trail.count + visibleCount) }
         let pool = pickableInPlace
-        guard let current = picked, let i = pool.firstIndex(where: { $0.id == current.id }) else { return }
+        guard let i = pool.firstIndex(where: { $0.id == current.id }) else { return }
         pickedID = pool[min(pool.count - 1, max(0, i + step))].id
         followPick()
     }
@@ -1050,13 +1083,14 @@ final class Line: ObservableObject {
     /// On a line that scrolls, the picked card is kept in view.
     private func followPick() {
         let all = shown, pinned = layoutPinned
-        guard Line.keepOnLine != nil, all.count > visibleCount, !narrowsLine,
+        guard scrolls, all.count > visibleCount, !narrowsLine,
               let item = picked, let index = all.firstIndex(where: { $0.id == item.id }) else { return }
         let anchored = Layout.anchorsPinned(pinned, visible: visibleCount) ? pinned : 0
         guard index >= anchored else { return }
         let place = CGFloat(Layout.slot(index, count: all.count, pinned: pinned))
-        let low = max(0, place - CGFloat(visibleCount - 1)) * Layout.spacing
-        let high = (place - CGFloat(anchored)) * Layout.spacing
+        let offset = Layout.offset(place, trailFrom: trailFrom)
+        let low = max(0, offset - CGFloat(visibleCount - 1) * Layout.spacing)
+        let high = offset - CGFloat(anchored) * Layout.spacing
         let next = min(max(scroll, low), high)
         guard next != scroll else { return }
         // More scroll moves the papers left; they lag and swing right.
@@ -1345,7 +1379,7 @@ final class Line: ObservableObject {
     /// to the Trash, or the folder would fill up with forgotten screenshots.
     /// Files anywhere else, like the Desktop, stay where they are.
     func isInInbox(_ id: UUID) -> Bool {
-        guard let item = items.first(where: { $0.id == id }) ?? basketCards.first(where: { $0.id == id })
+        guard let item = items.first(where: { $0.id == id }) ?? basketCard(id)
         else { return false }
         // Copied text and links are EnCopy's own files too.
         return item.url.standardizedFileURL.path.hasPrefix(Inbox.folder.standardizedFileURL.path + "/")
@@ -1382,7 +1416,7 @@ final class Line: ObservableObject {
     }
 
     func corner(of id: UUID) -> Corner {
-        guard let item = items.first(where: { $0.id == id }) ?? basketCards.first(where: { $0.id == id })
+        guard let item = items.first(where: { $0.id == id }) ?? basketCard(id)
         else { return .hide }
         if item.kept { return item.byHand ? .hide : .unpin }
         return isInInbox(id) ? .trash : .hide
@@ -1408,10 +1442,95 @@ final class Line: ObservableObject {
 
     /// Moves along a line that holds more than fit, from a scroll gesture.
     func scroll(by delta: CGFloat) {
+        // Sliding on past the line's end, the basket's papers hang on (T-087).
+        if delta > 0 { extendTrail(to: Int(((scroll + delta) / Layout.spacing).rounded(.up)) + 2 * visibleCount - items.count) }
         // As far as what is shown goes: Tab may have narrowed it (review #14).
-        let most = CGFloat(max(0, shown.count - visibleCount)) * Layout.spacing
-        let next = min(most, max(0, scroll + delta))
+        let next = min(maxScroll, max(0, scroll + delta))
         if next != scroll { scroll = next }
+    }
+
+    /// How far the line can slide: what is shown past the screen, and the
+    /// room before the basket's papers.
+    private var maxScroll: CGFloat {
+        CGFloat(max(0, shown.count - visibleCount)) * Layout.spacing + (trail.isEmpty ? 0 : Layout.trailGap)
+    }
+
+    // MARK: Sliding on into the basket (T-087)
+
+    /// The basket's papers hung past the line's oldest while you slide
+    /// along a full line, the most recently used first.
+    @Published private(set) var trail: [Pegged] = []
+    /// The basket, the most recently used first, read when the slide first
+    /// needs it, and how far into it the trail has hung.
+    private var trailSource: [URL]?
+    private var trailNext = 0
+
+    /// Sliding along goes on into the basket: the line is full across the
+    /// screen and nothing narrows it.
+    var slidesOn: Bool { !isSearching && !basketOpen && kindFilter == nil && liveCount >= visibleCount }
+
+    /// The line moves sideways: Keep on line holds more than fit, or the
+    /// basket hangs past its end. Either way the papers keep their spacing.
+    var scrolls: Bool { Line.keepOnLine != nil || !trail.isEmpty }
+
+    /// Where the basket's papers begin, counted in places from the left, for
+    /// the room before them; nil while none hang.
+    var trailFrom: Int? { trail.isEmpty ? nil : items.count }
+
+    /// What the line could still show past its right end, the basket's not
+    /// yet hung included, and what has slid past its left: the bunches.
+    func bunches(width: CGFloat) -> (left: Int, right: Int) {
+        guard !narrowsLine, !basketOpen, kindFilter == nil else { return (0, 0) }
+        let all = shown, pinned = layoutPinned, moves = scrolls
+        let first = Layout.first(width: width, visible: visibleCount)
+        let lead = Layout.anchorsPinned(pinned, visible: visibleCount) ? pinned : 0
+        // A paper counts as past an end once it is more than half a place
+        // beyond the first loose place or the last one.
+        let low = first + CGFloat(lead) * Layout.spacing - Layout.spacing / 2
+        let high = first + CGFloat(visibleCount - 1) * Layout.spacing + Layout.spacing / 2
+        var left = 0, right = 0
+        for index in all.indices where index >= pinned && !all[index].falling {
+            let x = Layout.x(index: index, count: all.count, width: width, visible: visibleCount, scroll: scroll,
+                             pinned: pinned, scrolls: moves, trailFrom: trailFrom)
+            if x < low { left += 1 } else if x > high { right += 1 }
+        }
+        let unhung = slidesOn ? (trailSource.map { $0.count - trailNext } ?? basketCount) : 0
+        return (left, right + unhung)
+    }
+
+    /// Hangs the basket's papers on past the line's end until `wanted` hang,
+    /// or the basket runs out. Returns whether any were added.
+    @discardableResult
+    private func extendTrail(to wanted: Int) -> Bool {
+        guard slidesOn, wanted > trail.count else { return false }
+        if trailSource == nil {
+            let onLine = onLinePaths
+            trailSource = history.kept().filter { !onLine.contains($0.url.standardizedFileURL.path) }
+                .sorted { $0.used > $1.used }.map(\.url)
+                .filter { FileManager.default.fileExists(atPath: $0.path) }
+            trailNext = 0
+        }
+        guard let source = trailSource else { return false }
+        var added: [Pegged] = []
+        while trail.count + added.count < wanted, trailNext < source.count {
+            if let thumb = makeThumbnail(source[trailNext]) { added.append(Pegged(url: source[trailNext], thumb: thumb)) }
+            trailNext += 1
+        }
+        guard !added.isEmpty else { return false }
+        trail += added
+        return true
+    }
+
+    /// The basket's papers go back: the line went up, a search or Tab
+    /// narrowed it, the list opened, or it is no longer full. The line
+    /// slides back within what it holds itself.
+    private func dropTrail() {
+        guard !trail.isEmpty || trailSource != nil else { return }
+        trail = []
+        trailSource = nil
+        trailNext = 0
+        let own = Line.keepOnLine != nil ? CGFloat(max(0, items.count - visibleCount)) * Layout.spacing : 0
+        if scroll > own { scroll = own }
     }
 
     /// After Keep on line is lowered, the oldest photos past it go the way
@@ -1578,7 +1697,7 @@ final class Line: ObservableObject {
     /// from the basket comes back onto the line first, as ⏎ and ⌘P bring
     /// it; taken down or trashed, it makes no room, so nothing else leaves.
     func perform(_ action: LineAction, on id: UUID) {
-        guard let card = items.first(where: { $0.id == id && !$0.falling }) ?? basketCards.first(where: { $0.id == id }),
+        guard let card = items.first(where: { $0.id == id && !$0.falling }) ?? basketCard(id),
               offers(action, card) else { NSSound.beep(); return }
         if isInBasket(id) { reclaim(id, makingRoom: action != .takeDown && action != .moveToTrash) }
         switch action {

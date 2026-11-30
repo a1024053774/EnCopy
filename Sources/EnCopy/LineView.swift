@@ -37,9 +37,21 @@ enum Layout {
 
     /// On a line that scrolls with pinned photos anchored, where the photos
     /// scrolling behind them should have faded out. Nil otherwise.
-    static func pinnedEdge(count: Int, width: CGFloat, visible: Int, pinned: Int) -> CGFloat? {
-        guard Line.keepOnLine != nil, count > visible, anchorsPinned(pinned, visible: visible) else { return nil }
+    static func pinnedEdge(count: Int, width: CGFloat, visible: Int, pinned: Int, scrolls: Bool) -> CGFloat? {
+        guard scrolls, count > visible, anchorsPinned(pinned, visible: visible) else { return nil }
         return first(width: width, visible: visible) + CGFloat(pinned - 1) * spacing
+    }
+
+    /// The room before the basket's papers past the line's end (T-087), for
+    /// the 「篮子」 tag hanging between.
+    static let trailGap: CGFloat = 52
+    /// How far in from each end of the screen the bunches hang (T-087).
+    static let bunchInset: CGFloat = 80
+
+    /// How far along a scrolling line a place is from the first: its places,
+    /// and the room before the basket's papers once past it.
+    static func offset(_ place: CGFloat, trailFrom: Int?) -> CGFloat {
+        place * spacing + (trailFrom.map { place >= CGFloat($0) ? trailGap : 0 } ?? 0)
     }
 
     /// The leftmost place on a line that scrolls.
@@ -66,8 +78,9 @@ enum Layout {
 
     /// Photos hang `spacing` apart, centred, in the places `slot` gives.
     /// When there are more than the `visible` that fit: with Keep on line
-    /// set, they keep their spacing, the newest stays in the first place
-    /// past the knot, and `scroll` brings older ones in from the right.
+    /// set, or the basket hanging past the end (`scrolls`), they keep their
+    /// spacing, the newest stays in the first place past the knot, and
+    /// `scroll` brings older ones in from the right.
     /// Otherwise (a line hung on a wider screen) they move closer together
     /// so none is past the edge.
     ///
@@ -75,11 +88,11 @@ enum Layout {
     /// and the rest scroll behind them, unless they would leave almost no
     /// room for the rest.
     static func x(index: Int, count: Int, width: CGFloat, visible: Int, scroll: CGFloat,
-                  pinned: Int = 0) -> CGFloat {
+                  pinned: Int = 0, scrolls: Bool = Line.keepOnLine != nil, trailFrom: Int? = nil) -> CGFloat {
         let place = CGFloat(slot(index, count: count, pinned: pinned))
-        if Line.keepOnLine != nil && count > visible {
+        if scrolls && count > visible {
             let stays = anchorsPinned(pinned, visible: visible) && index < pinned
-            return first(width: width, visible: visible) + place * spacing - (stays ? 0 : scroll)
+            return first(width: width, visible: visible) + offset(place, trailFrom: trailFrom) - (stays ? 0 : scroll)
         }
         let gaps = CGFloat(max(count - 1, 0))
         let step = gaps > 0 ? min(spacing, max(0, width - 200) / gaps) : spacing
@@ -117,7 +130,8 @@ struct LineView: View {
 
                 ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
                     let x = Layout.x(index: index, count: shown.count, width: width,
-                                     visible: line.visibleCount, scroll: scroll, pinned: pinned)
+                                     visible: line.visibleCount, scroll: scroll, pinned: pinned,
+                                     scrolls: line.scrolls, trailFrom: line.trailFrom)
                     // On a line that scrolls, a photo reaching the edge of the
                     // screen, or the knot it slips behind, dims and stops taking
                     // clicks as soon as it starts to.
@@ -146,11 +160,38 @@ struct LineView: View {
                         .position(x: x, y: ropeY - Layout.pinAbove + (Layout.panelHeight - ropeY) / 2)
                 }
 
+                // T-087: papers bunched at the ends, only their edges showing:
+                // on the right what is still to come, the basket's included,
+                // on the left what has slid past.
+                let bunches = line.bunches(width: width)
+                ForEach([(bunches.left, false), (bunches.right, true)], id: \.1) { count, right in
+                    if count > 0 {
+                        let bx = right ? width - Layout.bunchInset : Layout.bunchInset
+                        let by = Layout.ropeY(x: bx, width: width, sagScale: line.sagScale)
+                        Bunch(count: count, right: right, theme: line.theme)
+                            .position(x: bx, y: by - Layout.pinAbove + Bunch.height / 2)
+                            .transition(.opacity)
+                    }
+                }
+                if let from = line.trailFrom {
+                    // Between the line's oldest and the basket's first.
+                    let tx = Layout.first(width: width, visible: line.visibleCount)
+                        + Layout.offset(CGFloat(from), trailFrom: from) - Layout.spacing / 2 - Layout.trailGap / 2 - scroll
+                    if tx > 0, tx < width {
+                        BasketTag(theme: line.theme)
+                            .position(x: tx, y: Layout.ropeY(x: tx, width: width, sagScale: line.sagScale) + BasketTag.drop / 2)
+                            .opacity(min(1, max(0, min(tx, width - tx) / 90)))
+                    }
+                }
+
                 // The basket hangs off the end of the line, under the papers,
-                // on a short cord from the rope (T-044); for ⌥C and for the
-                // pointer, not for a peek (T-046).
+                // on a short cord from the rope (T-044), under the bunch there
+                // when there is one (T-087); for ⌥C and for the pointer, not
+                // for a peek (T-046).
                 if line.revealed, line.basketCount > 0, line.handleShown {
-                    let hx = width - 92, top = Layout.ropeY(x: width - 92, width: width, sagScale: line.sagScale)
+                    let hx = width - Layout.bunchInset
+                    let top = Layout.ropeY(x: hx, width: width, sagScale: line.sagScale)
+                        + (bunches.right > 0 ? Bunch.height - Layout.pinAbove : 0)
                     let hy = Layout.panelHeight - 22
                     Path { p in
                         p.move(to: CGPoint(x: hx, y: top))
@@ -193,9 +234,9 @@ struct LineView: View {
     /// knot when pinned photos stay put, or else the left edge of the screen,
     /// and the right edge. Nil on a line that does not scroll.
     private func scrollBounds(width: CGFloat) -> ClosedRange<CGFloat>? {
-        guard Line.keepOnLine != nil, shown.count > line.visibleCount else { return nil }
+        guard line.scrolls, shown.count > line.visibleCount else { return nil }
         let pinnedStay = Layout.pinnedEdge(count: shown.count, width: width,
-                                           visible: line.visibleCount, pinned: pinned) != nil
+                                           visible: line.visibleCount, pinned: pinned, scrolls: true) != nil
         let start = pinnedStay ? knotX(width: width) ?? 0 : 0
         return start...width
     }
@@ -208,13 +249,83 @@ struct LineView: View {
         let last = pinned - 1
         let count = shown.count
         let x = { (i: Int) in Layout.x(index: i, count: count, width: width,
-                                       visible: line.visibleCount, scroll: scroll, pinned: pinned) }
+                                       visible: line.visibleCount, scroll: scroll, pinned: pinned,
+                                       scrolls: line.scrolls, trailFrom: line.trailFrom) }
         // On a line that scrolls, the pinned photos stay put, and the knot with them.
-        if Layout.pinnedEdge(count: count, width: width, visible: line.visibleCount, pinned: pinned) != nil {
+        if Layout.pinnedEdge(count: count, width: width, visible: line.visibleCount, pinned: pinned, scrolls: line.scrolls) != nil {
             return x(last) + Layout.spacing / 2
         }
         let next = pinned < count ? x(Layout.slot(pinned, count: count, pinned: pinned)) : x(last) + Layout.spacing
         return (x(last) + next) / 2
+    }
+}
+
+/// Papers bunched at an end of the line (T-087), as on a real line when the
+/// washing is pushed along: only their edges show. A thicker bunch, more
+/// past that end. Its peg is the theme's own.
+struct Bunch: View {
+    let count: Int
+    /// The bunch at the right end; its edges fan out towards the screen's edge.
+    let right: Bool
+    let theme: Theme
+
+    static let height: CGFloat = 86
+
+    /// One sheet, three, nine, 27, 81 and more: five at the most.
+    static func sheets(_ count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        var sheets = 1, next = 3
+        while count >= next && sheets < 5 { sheets += 1; next *= 3 }
+        return sheets
+    }
+
+    var body: some View {
+        let n = Self.sheets(count)
+        let away: CGFloat = right ? 1 : -1
+        VStack(spacing: -12) {
+            ThemePeg(theme: theme).scaleEffect(0.85, anchor: .top).zIndex(1)
+            ZStack(alignment: .top) {
+                ForEach(0..<n, id: \.self) { i in
+                    let shape = RoundedRectangle(cornerRadius: min(theme.corner, 3), style: .continuous)
+                    shape.fill(theme.fill(.text))
+                        .overlay { if let (color, width) = theme.edge(.text) { shape.strokeBorder(color, lineWidth: width) } }
+                        .frame(width: 18, height: 66 - CGFloat(i) * 6)
+                        .shadow(color: .black.opacity(0.18), radius: 2, x: away, y: 1.5)
+                        .rotationEffect(.degrees(Double(away) * Double(i) * 3), anchor: .top)
+                        .offset(x: away * CGFloat(i) * 5)
+                        .zIndex(Double(-i))
+                }
+            }
+        }
+        .frame(width: 56, height: Self.height, alignment: .top)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The small tag between the line's oldest paper and the basket's first,
+/// when you slide on past the end (T-087).
+private struct BasketTag: View {
+    let theme: Theme
+    /// From the rope to the bottom of the tag.
+    static let drop: CGFloat = 40
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(theme.soft(.text).opacity(0.6)).frame(width: 1, height: 12)
+            HStack(spacing: 3) {
+                Image(systemName: "basket").font(.system(size: 9, weight: .semibold))
+                Text(L("Basket")).font(theme.font(10, bold: true))
+            }
+            .foregroundStyle(theme.ink(.link))
+            .padding(.horizontal, 6).padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(theme.fill(.link)))
+            .overlay { if let (color, width) = theme.edge(.link) { RoundedRectangle(cornerRadius: 3).strokeBorder(color, lineWidth: width) } }
+            .shadow(color: .black.opacity(0.15), radius: 1.5, y: 1)
+            .rotationEffect(.degrees(-4), anchor: .top)
+        }
+        .frame(height: Self.drop, alignment: .top)
+        .allowsHitTesting(false)
     }
 }
 
