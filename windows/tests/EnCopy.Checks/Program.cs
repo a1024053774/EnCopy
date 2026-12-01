@@ -3796,6 +3796,11 @@ public static class Program
         Check(WindowsUpdater.CheckEvery == TimeSpan.FromHours(1),
             "Update checks are once at launch plus once every hour");
 
+        Check(WhatsNew.Entries["0.4.5"].Points.Count == 4,
+            "Windows 0.4.5 has one written what's-new entry covering all four new features");
+        Check(WhatsNew.Entries["0.4.5"].Points.Any(point => point.Contains("basket", StringComparison.OrdinalIgnoreCase) && point.Contains("rope head", StringComparison.OrdinalIgnoreCase)),
+            "The 0.4.5 entry explains sliding on into the basket and using a basket card");
+
         var entry = WhatsNew.Entries["0.4.4"];
         LineTheme? chosen = null;
         var win = new WhatsNewWindow(entry, "0.4.4", LineTheme.Paper, theme => chosen = theme);

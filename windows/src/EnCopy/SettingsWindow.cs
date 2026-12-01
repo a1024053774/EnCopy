@@ -25,7 +25,7 @@ public sealed record SettingsCallbacks(
 /// </summary>
 public sealed class SettingsWindow : Window
 {
-    public const string CurrentVersion = "0.4.4";
+    public const string CurrentVersion = "0.4.5";
 
     private readonly AppSettings _settings;
     private readonly Line _line;
