@@ -429,6 +429,13 @@ public partial class LinePanel : Window
         QueryBox.PreviewKeyDown += QueryBox_PreviewKeyDown;
         PreviewKeyDown += LinePanel_PreviewKeyDown;
         PreviewMouseWheel += LinePanel_PreviewMouseWheel;
+        SourceInitialized += (_, _) =>
+        {
+            if (PresentationSource.FromVisual(this) is HwndSource source)
+            {
+                source.AddHook(LinePanelHwndHook);
+            }
+        };
         Deactivated += (_, _) =>
         {
             _lastDeactivatedUtc = DateTime.UtcNow;
@@ -799,6 +806,7 @@ public partial class LinePanel : Window
     {
         _clickCoordinator.Cancel();
         _scrollBasketToPicked = true;
+        _line.DropTrail();
         _line.CloseBasket();
         _line.KindFilter = KindFilter.All;
         _line.Query = string.Empty;
@@ -1759,11 +1767,32 @@ public partial class LinePanel : Window
     {
         if (_line.BasketOpen) return;
         if (e.GetPosition(RootGrid).Y > ScreenPlacement.LineBandHeight) return;
-        if (_line.MaxScrollOffset() <= 0) return;
+        if (!_line.Scrolls) return;
 
-        double deltaDip = e.Delta > 0 ? -ScreenPlacement.CardSpacing : ScreenPlacement.CardSpacing;
-        _line.ScrollBy(deltaDip);
+        _line.ScrollBy(WheelDeltaToScrollDip(e.Delta));
         e.Handled = true;
+    }
+
+    private static double WheelDeltaToScrollDip(int delta) =>
+        -delta / 120.0 * ScreenPlacement.CardSpacing;
+
+    private IntPtr LinePanelHwndHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int WmMouseHWheel = 0x020E;
+        if (msg != WmMouseHWheel || _line.BasketOpen || !_line.Scrolls)
+        {
+            return IntPtr.Zero;
+        }
+
+        short delta = unchecked((short)((wParam.ToInt64() >> 16) & 0xffff));
+        if (delta == 0)
+        {
+            return IntPtr.Zero;
+        }
+
+        _line.ScrollBy(WheelDeltaToScrollDip(delta));
+        handled = true;
+        return IntPtr.Zero;
     }
 
     private void PasteSelected(bool plain)

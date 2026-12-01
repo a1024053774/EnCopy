@@ -22,6 +22,7 @@ public static class ScreenPlacement
     public static double CardWidth => 148.0 * _lineScale;
     public static double CardHeight => 108.0 * _lineScale;
     public static double CardSpacing => 172.0 * _lineScale;
+    public const double BunchInset = 80.0;
     public const double RopeTop = 10.0;
     public static double LineBandHeight => 208.0 * _lineScale;
 
