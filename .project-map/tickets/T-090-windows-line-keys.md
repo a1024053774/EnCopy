@@ -45,7 +45,7 @@ supersedes:
 - 改动前红灯：`evidence/T-090-red-build.txt`（新契约引用的类型/方法尚不存在，37 个编译错误）。
 - 契约转绿：`evidence/T-090-focused-final.txt` 末尾 `[PASS] LineActionShortcutsAndExecution`。
 - 自查补出的反例也有红灯：`evidence/T-090-summon-red.txt`（呼出键冲突判断把“别的动作已有不同键”误报成冲突），修复后同一契约转绿。
-- 全套检查：`evidence/T-090-full-check-final.txt`（见末尾 `[check] PASS`）。检查仍强制全局热键只有 HotKey.cs 一处注册。
+- 全套检查：`evidence/T-090-full-check-final.txt` 与合并 T-089 exact-once 修复后的 `evidence/T-090-full-check-merged.txt` 末尾都是 `[check] PASS`。检查仍强制全局热键只有 HotKey.cs 一处注册。
 
 真机走查（证据在 `evidence/T-090/`）：
 
