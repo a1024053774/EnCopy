@@ -604,6 +604,34 @@ public sealed class Line : INotifyPropertyChanged
         RefreshCurrentView();
     }
 
+    /// <summary>
+    /// T-090：篮子里的卡片先做右键菜单/快捷键动作时回到绳头；取下与回收站不腾位，避免挤掉绳上别的纸。
+    /// </summary>
+    public Note? ReclaimForAction(string filePath, bool makeRoom)
+    {
+        var full = Path.GetFullPath(filePath);
+        int idx = _lineItems.FindIndex(x => string.Equals(Path.GetFullPath(x.FilePath), full, StringComparison.OrdinalIgnoreCase));
+        if (idx >= 0) return _lineItems[idx];
+
+        var rel = History.StoredKeyFor(filePath);
+        if (rel is null) return null;
+        var stampUtc = DateTime.UtcNow;
+        History.Use(filePath, stampUtc);
+        var entry = History.AllEntries().FirstOrDefault(e => string.Equals(Path.GetFullPath(e.FullPath), full, StringComparison.OrdinalIgnoreCase));
+        var note = Note.Load(filePath, rel, stampUtc.ToLocalTime(), pinned: false, appName: entry?.AppName ?? History.AppOf(filePath));
+        if (note is null) return null;
+
+        _lineItems.Insert(PinnedCount, note);
+        if (makeRoom)
+        {
+            TrimToCapacity(protectPaths: [full]);
+        }
+        ScrollOffset = 0;
+        SaveLineState();
+        RefreshCurrentView();
+        return note;
+    }
+
     public void PickNewest()
     {
         PickSingle(ShownItems.FirstOrDefault());

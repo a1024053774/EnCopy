@@ -148,7 +148,9 @@ public partial class App : Application
             getZoomOnHover: () => _settings.ZoomOnHover,
             onRequestOpenCleanup: OpenCleanupWindow,
             onRequestOpenSettings: OpenSettingsWindow,
-            onMarkupSaved: MarkupSaved);
+            onMarkupSaved: MarkupSaved,
+            matchLineAction: (key, modifiers) => LineActionKeys.Match(key, modifiers, _settings),
+            getLineActionShortcut: action => _settings.GetLineActionShortcut(action));
 
         _line.PropertyChanged += (_, args) =>
         {
@@ -406,7 +408,40 @@ public partial class App : Application
         ScreenPlacement.SetLineSize(_settings.NormalizedLineSize);
                 RefreshTrayState();
                 _settingsWindow?.Rebuild();
-            });
+            },
+            conflictFor: shortcut => LineActionKeys.ConflictForSummon(shortcut, _settings));
+        _recorder.Closed += (_, _) =>
+        {
+            _recorder = null;
+            onFinished?.Invoke();
+        };
+        _recorder.Show();
+        _recorder.Activate();
+    }
+
+    private void OpenLineActionRecorder(LineAction action, Action? onFinished = null)
+    {
+        if (_panel is { IsSummoned: true })
+        {
+            _panel.Dismiss(restoreForeground: false);
+        }
+        if (_recorder is { IsVisible: true })
+        {
+            _recorder.Activate();
+            return;
+        }
+
+        var current = _settings.GetLineActionShortcut(action);
+        _recorder = new ShortcutRecorderWindow(
+            current,
+            tryApplyOnly: _ => true,
+            commitShortcut: chosen =>
+            {
+                _settings.SetLineActionShortcut(action, chosen);
+                _settingsStore?.Save(_settings);
+                _settingsWindow?.Rebuild();
+            },
+            conflictFor: shortcut => LineActionKeys.ConflictForAction(action, shortcut, _settings.GetActiveShortcut(), _settings));
         _recorder.Closed += (_, _) =>
         {
             _recorder = null;
@@ -468,6 +503,7 @@ public partial class App : Application
             new SettingsCallbacks(
                 SaveAndApplySettings: SaveAndApplySettings,
                 ChangeShortcut: after => OpenShortcutRecorder(after),
+                ChangeLineKey: (action, after) => OpenLineActionRecorder(action, after),
                 OpenCleanup: OpenCleanupWindow,
                 OpenScreenshotsFolder: () => OpenFolderInExplorer(DataFolder.ScreenshotsFolder),
                 OpenDataFolder: () => OpenFolderInExplorer(DataFolder.Root)),

@@ -210,5 +210,11 @@
   "Size": "大小",
   "Small": "小",
   "Medium": "中",
-  "Large": "大"
+  "Large": "大",
+  "Keys while the line is down": "绳子放下时的快捷键",
+  "Line keys need Ctrl or Alt": "这里的快捷键要带 Ctrl 或 Alt",
+  "Arrows, Enter, Tab, Backspace, Delete and Escape stay with the line": "方向键、Enter、Tab、Backspace、Delete 和 Escape 留给绳子和搜索框",
+  "{0} already does something while the line is down": "绳子放下时，{0} 已经有别的用途",
+  "{0} brings the line down": "{0} 已经用来叫出绳子",
+  "{0} is already the key for “{1}”": "{0} 已经是「{1}」的快捷键"
 }

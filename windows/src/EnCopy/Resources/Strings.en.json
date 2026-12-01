@@ -210,5 +210,11 @@
   "Size": "Size",
   "Small": "Small",
   "Medium": "Medium",
-  "Large": "Large"
+  "Large": "Large",
+  "Keys while the line is down": "Keys while the line is down",
+  "Line keys need Ctrl or Alt": "Line keys need Ctrl or Alt",
+  "Arrows, Enter, Tab, Backspace, Delete and Escape stay with the line": "Arrows, Enter, Tab, Backspace, Delete and Escape stay with the line",
+  "{0} already does something while the line is down": "{0} already does something while the line is down",
+  "{0} brings the line down": "{0} brings the line down",
+  "{0} is already the key for “{1}”": "{0} is already the key for “{1}”"
 }

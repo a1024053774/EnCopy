@@ -60,6 +60,7 @@ public sealed class AppSettings
     public Dictionary<string, string> AppRules { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool ShortcutCustomized { get; set; }
     public SavedShortcut? CustomShortcut { get; set; }
+    public Dictionary<string, SavedShortcut> LineActionShortcuts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public int? NormalizedKeepOnLine => KeepOnLine is { } n && KeepChoices.Contains(n) ? n : null;
     public string NormalizedLineSize => LineSize is "small" or "large" ? LineSize : "medium";
@@ -173,6 +174,24 @@ public sealed class AppSettings
         LineTheme.Christmas => "christmas",
         _ => "paper"
     };
+
+    public Shortcut? GetLineActionShortcut(LineAction action) =>
+        LineActionShortcuts.TryGetValue(action.ToString(), out var saved) && saved.VirtualKey > 0
+            ? saved.ToShortcut()
+            : null;
+
+    public void SetLineActionShortcut(LineAction action, Shortcut? shortcut)
+    {
+        var key = action.ToString();
+        if (shortcut is { } s)
+        {
+            LineActionShortcuts[key] = SavedShortcut.From(s);
+        }
+        else
+        {
+            LineActionShortcuts.Remove(key);
+        }
+    }
 
     public Shortcut? GetActiveShortcut()
     {

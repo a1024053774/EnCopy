@@ -37,7 +37,9 @@ public static class LineKeyRouter
         bool caretAtEnd = true,
         Action? openCleanup = null,
         Action? openQuickLook = null,
-        Action? openSettings = null)
+        Action? openSettings = null,
+        Func<Key, ModifierKeys, LineAction?>? matchLineAction = null,
+        Action<LineAction>? performLineAction = null)
     {
         if (isImeComposing || key == Key.ImeProcessed || key == Key.DeadCharProcessed)
         {
@@ -95,6 +97,13 @@ public static class LineKeyRouter
                 return true;
             }
             return false;
+        }
+
+        if (matchLineAction is not null && performLineAction is not null &&
+            matchLineAction(key, modifiers) is { } lineAction)
+        {
+            performLineAction(lineAction);
+            return true;
         }
 
         if (key == Key.Tab && (modifiers == ModifierKeys.None || modifiers == ModifierKeys.Shift))
@@ -209,6 +218,8 @@ public partial class LinePanel : Window
     private readonly HeldWindowManager? _heldManager;
     private readonly WindowsShareService? _shareService;
     private readonly Func<bool>? _getZoomOnHover;
+    private readonly Func<Key, ModifierKeys, LineAction?>? _matchLineAction;
+    private readonly Func<LineAction, Shortcut?>? _getLineActionShortcut;
 
     private readonly MotionEngine _motion = new();
     private readonly HoverZoomController _zoomController = new();
@@ -280,7 +291,9 @@ public partial class LinePanel : Window
         Func<bool>? getZoomOnHover = null,
         Action? onRequestOpenCleanup = null,
         Action? onRequestOpenSettings = null,
-        Action<string>? onMarkupSaved = null)
+        Action<string>? onMarkupSaved = null,
+        Func<Key, ModifierKeys, LineAction?>? matchLineAction = null,
+        Func<LineAction, Shortcut?>? getLineActionShortcut = null)
     {
         InitializeComponent();
         _line = line;
@@ -290,6 +303,8 @@ public partial class LinePanel : Window
         _onRequestChangeShortcut = onRequestChangeShortcut;
         _onRequestOpenCleanup = onRequestOpenCleanup;
         _onRequestOpenSettings = onRequestOpenSettings;
+        _matchLineAction = matchLineAction;
+        _getLineActionShortcut = getLineActionShortcut;
         _onMarkupSaved = onMarkupSaved;
         _heldManager = heldManager;
         _shareService = shareService;
@@ -1051,6 +1066,114 @@ public partial class LinePanel : Window
         }
     }
 
+    private void PerformKeyboardLineAction(LineAction action)
+    {
+        var target = _line.BasketOpen
+            ? _line.ResolveActiveBasketNote()
+            : _line.GetSelectedNotesInLineOrder().FirstOrDefault();
+        if (target is not null)
+        {
+            PerformLineAction(action, target);
+        }
+    }
+
+    private bool OffersLineAction(LineAction action, Note note) => action switch
+    {
+        LineAction.Copy or LineAction.CopyPath or LineAction.Open or LineAction.ShowInExplorer or LineAction.SaveToDesktop or LineAction.TakeDown => true,
+        LineAction.OpenLink => note.Link is not null,
+        LineAction.Hold => _heldManager is not null && note.Kind != ItemKind.Video,
+        LineAction.Markup => MarkupEditBoundary.ActionForPath(note.FilePath) == MarkupEditAction.Markup,
+        LineAction.MoveToRecycleBin => !note.Pinned && DataFolder.IsMovablePrivateItem(note.FilePath),
+        _ => false
+    };
+
+    /// <summary>
+    /// 卡片右键菜单与「绳子打开时的快捷键」共用的动作路径。不可用的动作先返回，篮子里的纸不会被错误召回。
+    /// </summary>
+    public bool PerformLineAction(LineAction action, Note note, UIElement? cardVisual = null, bool showHeldWindow = true)
+    {
+        if (!OffersLineAction(action, note)) return false;
+
+        var full = Path.GetFullPath(note.FilePath);
+        bool destructive = action is LineAction.TakeDown or LineAction.MoveToRecycleBin;
+        var target = _line.LineItems.FirstOrDefault(n => string.Equals(Path.GetFullPath(n.FilePath), full, StringComparison.OrdinalIgnoreCase));
+        target ??= _line.ReclaimForAction(full, makeRoom: !destructive);
+        if (target is null) return false;
+
+        switch (action)
+        {
+            case LineAction.Copy:
+                if (!_onCopyNotes([target])) return false;
+                _line.Use(target.FilePath);
+                _motion.TriggerHop(target.FilePath);
+                FlashCopiedFeedback(target.FilePath);
+                return true;
+
+            case LineAction.CopyPath:
+                var pathsText = string.Join(Environment.NewLine, target.FileTargets.Count > 0 ? target.FileTargets : [target.FilePath]);
+                var pathNote = Note.Parse(target.FilePath, target.RelativePath, pathsText, DateTime.Now);
+                return _onCopyNotes([pathNote]);
+
+            case LineAction.Open:
+                var openPath = target.FileTargets.FirstOrDefault() ?? target.FilePath;
+                if (!File.Exists(openPath) && !Directory.Exists(openPath)) return false;
+                Process.Start(new ProcessStartInfo { FileName = openPath, UseShellExecute = true });
+                return true;
+
+            case LineAction.OpenLink:
+                if (target.Link is not { } uri) return false;
+                Process.Start(new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true });
+                return true;
+
+            case LineAction.Hold:
+                return _heldManager?.Hold(
+                    target,
+                    _line,
+                    _onCopyNotes,
+                    onHangBack: (p, fromRect, snap) => AnimateHeldReturn(p, fromRect, snap),
+                    showWindow: showHeldWindow) == true;
+
+            case LineAction.Markup:
+                OpenMarkup(target.FilePath);
+                return true;
+
+            case LineAction.ShowInExplorer:
+                var revealPath = target.FileTargets.FirstOrDefault() ?? target.FilePath;
+                if (!File.Exists(revealPath) && !Directory.Exists(revealPath)) return false;
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = $"/select,\"{Path.GetFullPath(revealPath)}\"",
+                    UseShellExecute = true
+                });
+                return true;
+
+            case LineAction.SaveToDesktop:
+                return _line.SaveToDesktop([target]).Count > 0;
+
+            case LineAction.TakeDown:
+                if (cardVisual is not null)
+                {
+                    DiscardSingleCardWithFall(target, cardVisual);
+                    return true;
+                }
+                return _line.TakeDownNotes([target]);
+
+            case LineAction.MoveToRecycleBin:
+                bool moved = _line.TakeDownNotes([target], sendToRecycleBin: true);
+                if (moved && cardVisual is not null)
+                {
+                    FlightOverlay.FallCard(cardVisual, GetVisualScreenDip(cardVisual), Line.TiltFor(target.FilePath));
+                }
+                return moved;
+
+            default:
+                return false;
+        }
+    }
+
+    private string? LineActionGesture(LineAction action) => _getLineActionShortcut?.Invoke(action)?.Display;
+
     private ContextMenu BuildCardContextMenu(Note note, UIElement cardVisual)
     {
         _clickCoordinator.Cancel();
@@ -1076,22 +1199,37 @@ public partial class LinePanel : Window
 
         AddMenuItem(menu, Localization.L("Copy"), () =>
         {
+            if (targets.Count == 1)
+            {
+                PerformLineAction(LineAction.Copy, targets[0], cardVisual);
+                return;
+            }
             if (_onCopyNotes(targets))
             {
                 foreach (var t in targets) _line.Use(t.FilePath);
                 FlashCopiedFeedback(targets[0].FilePath);
             }
-        });
+        }, gesture: LineActionGesture(LineAction.Copy));
 
         AddMenuItem(menu, Localization.L("Copy Path"), () =>
         {
+            if (targets.Count == 1)
+            {
+                PerformLineAction(LineAction.CopyPath, targets[0], cardVisual);
+                return;
+            }
             var pathsText = string.Join(Environment.NewLine, targets.SelectMany(t => t.FileTargets.Count > 0 ? t.FileTargets : [t.FilePath]));
             var pathNote = Note.Parse(targets[0].FilePath, targets[0].RelativePath, pathsText, DateTime.Now);
             _onCopyNotes([pathNote]);
-        });
+        }, gesture: LineActionGesture(LineAction.CopyPath));
 
         AddMenuItem(menu, Localization.L("Open"), () =>
         {
+            if (targets.Count == 1)
+            {
+                PerformLineAction(LineAction.Open, targets[0], cardVisual);
+                return;
+            }
             foreach (var t in targets)
             {
                 var openPath = t.FileTargets.FirstOrDefault() ?? t.FilePath;
@@ -1100,7 +1238,7 @@ public partial class LinePanel : Window
                     Process.Start(new ProcessStartInfo { FileName = openPath, UseShellExecute = true });
                 }
             }
-        });
+        }, gesture: LineActionGesture(LineAction.Open));
 
         if (!multi)
         {
@@ -1114,8 +1252,8 @@ public partial class LinePanel : Window
                 AddMenuItem(menu, Localization.L("Markup"), () =>
                 {
                     _line.PickCard(note, extendSelection: false);
-                    OpenMarkup(note.FilePath);
-                });
+                    PerformLineAction(LineAction.Markup, note, cardVisual);
+                }, gesture: LineActionGesture(LineAction.Markup));
             }
             if (MarkupEditBoundary.ActionForPath(note.FilePath) == MarkupEditAction.Trim)
             {
@@ -1130,11 +1268,17 @@ public partial class LinePanel : Window
         if (!multi && note.Link is { } uri)
         {
             AddMenuItem(menu, Localization.L("Open Link"), () =>
-                Process.Start(new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true }));
+                PerformLineAction(LineAction.OpenLink, note, cardVisual),
+                gesture: LineActionGesture(LineAction.OpenLink));
         }
 
         AddMenuItem(menu, Localization.L("Show in Explorer"), () =>
         {
+            if (targets.Count == 1)
+            {
+                PerformLineAction(LineAction.ShowInExplorer, targets[0], cardVisual);
+                return;
+            }
             var revealPath = (targets[0].FileTargets.FirstOrDefault() ?? targets[0].FilePath);
             if (File.Exists(revealPath) || Directory.Exists(revealPath))
             {
@@ -1145,18 +1289,13 @@ public partial class LinePanel : Window
                     UseShellExecute = true
                 });
             }
-        });
+        }, gesture: LineActionGesture(LineAction.ShowInExplorer));
 
         if (!multi && _heldManager is not null && note.Kind != ItemKind.Video)
         {
             AddMenuItem(menu, Localization.L("Hold"), () =>
-            {
-                _heldManager.Hold(
-                    note,
-                    _line,
-                    _onCopyNotes,
-                    onHangBack: (p, fromRect, snap) => AnimateHeldReturn(p, fromRect, snap));
-            });
+                PerformLineAction(LineAction.Hold, note, cardVisual),
+                gesture: LineActionGesture(LineAction.Hold));
         }
 
         if (_shareService is not null)
@@ -1185,27 +1324,26 @@ public partial class LinePanel : Window
             });
         }
 
-        AddMenuItem(menu, Localization.L("Save to Desktop"), () => _line.SaveToDesktop(targets));
+        AddMenuItem(menu, Localization.L("Save to Desktop"), () =>
+        {
+            if (targets.Count == 1) PerformLineAction(LineAction.SaveToDesktop, targets[0], cardVisual);
+            else _line.SaveToDesktop(targets);
+        }, gesture: LineActionGesture(LineAction.SaveToDesktop));
 
         menu.Items.Add(new Separator());
         AddMenuItem(menu, Localization.L("Take down"), () =>
         {
-            if (targets.Count == 1) DiscardSingleCardWithFall(targets[0], cardVisual);
+            if (targets.Count == 1) PerformLineAction(LineAction.TakeDown, targets[0], cardVisual);
             else _line.TakeDownNotes(targets);
-        });
+        }, gesture: LineActionGesture(LineAction.TakeDown));
 
         if (!multi && !note.Pinned)
         {
             if (DataFolder.IsMovablePrivateItem(note.FilePath))
             {
                 AddMenuItem(menu, Localization.L("Move to Recycle Bin"), () =>
-                {
-                    var rect = GetVisualScreenDip(cardVisual);
-                    if (_line.TakeDownNotes([note], sendToRecycleBin: true))
-                    {
-                        FlightOverlay.FallCard(cardVisual, rect, Line.TiltFor(note.FilePath));
-                    }
-                });
+                    PerformLineAction(LineAction.MoveToRecycleBin, note, cardVisual),
+                    gesture: LineActionGesture(LineAction.MoveToRecycleBin));
             }
 
             var leftNeighbours = _line.Neighbours(note.FilePath, toTheLeft: true);
@@ -1222,9 +1360,10 @@ public partial class LinePanel : Window
         return menu;
     }
 
-    private static void AddMenuItem(ContextMenu menu, string header, Action onClick, bool enabled = true)
+    private static void AddMenuItem(ContextMenu menu, string header, Action onClick, bool enabled = true, string? gesture = null)
     {
         var item = new MenuItem { Header = header, IsEnabled = enabled };
+        if (!string.IsNullOrEmpty(gesture)) item.InputGestureText = gesture;
         item.Click += (_, _) => onClick();
         menu.Items.Add(item);
     }
@@ -1563,8 +1702,9 @@ public partial class LinePanel : Window
         bool composing = e.Key == Key.ImeProcessed || e.Key == Key.DeadCharProcessed || HasActiveImeCompositionString();
         bool caretAtEnd = QueryBox.SelectionLength == 0 && QueryBox.CaretIndex == QueryBox.Text.Length;
 
+        var routedKey = e.Key == Key.System ? e.SystemKey : e.Key;
         bool handled = LineKeyRouter.HandleKeyDown(
-            e.Key,
+            routedKey,
             Keyboard.Modifiers,
             composing,
             QueryBox.Text,
@@ -1588,7 +1728,9 @@ public partial class LinePanel : Window
                 }
                 : null,
             openQuickLook: ToggleQuickLook,
-            openSettings: _onRequestOpenSettings);
+            openSettings: _onRequestOpenSettings,
+            matchLineAction: _matchLineAction,
+            performLineAction: PerformKeyboardLineAction);
 
         if (handled)
         {
