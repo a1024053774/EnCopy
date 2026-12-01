@@ -1513,6 +1513,7 @@ public sealed class Line : INotifyPropertyChanged
         BasketCount = allBasketEntries.Count;
 
         IReadOnlyList<History.StoredEntry> candidateEntries;
+        var lineRows = new List<BasketRow>();
         if (words.Count == 0)
         {
             candidateEntries = allBasketEntries;
@@ -1521,6 +1522,13 @@ public sealed class Line : INotifyPropertyChanged
         {
             var found = History.Search(words, onLine.ToList(), limit: int.MaxValue);
             candidateEntries = found.Entries;
+            foreach (var note in _lineItems)
+            {
+                var full = Path.GetFullPath(note.FilePath);
+                if (_heldPaths.Contains(full) || !found.OnLine.Contains(full)) continue;
+                bool matchedImgText = note.Kind == ItemKind.Image && History.HasImageTextHit(note.FilePath, words);
+                lineRows.Add(new BasketRow(note, note.UsedAt, matchedImgText));
+            }
         }
 
         var rows = new List<BasketRow>(candidateEntries.Count);
@@ -1530,12 +1538,8 @@ public sealed class Line : INotifyPropertyChanged
         _basketKindCounts[KindFilter.Image] = 0;
         _basketKindCounts[KindFilter.File] = 0;
 
-        foreach (var entry in candidateEntries)
+        void CountKind(Note note)
         {
-            var usedDt = DateTimeOffset.FromUnixTimeMilliseconds((long)(entry.UsedUnix * 1000)).LocalDateTime;
-            var note = Note.Load(entry.FullPath, entry.RelativePath, usedDt, pinned: false, appName: entry.AppName);
-            if (note is null) continue;
-
             var filterBucket = note.Kind switch
             {
                 ItemKind.Code => KindFilter.Text,
@@ -1546,16 +1550,38 @@ public sealed class Line : INotifyPropertyChanged
                 _ => KindFilter.Text
             };
             _basketKindCounts[filterBucket] = _basketKindCounts[filterBucket] + 1;
+        }
+
+        foreach (var row in lineRows)
+        {
+            CountKind(row.Note);
+        }
+
+        foreach (var entry in candidateEntries)
+        {
+            var usedDt = DateTimeOffset.FromUnixTimeMilliseconds((long)(entry.UsedUnix * 1000)).LocalDateTime;
+            var note = Note.Load(entry.FullPath, entry.RelativePath, usedDt, pinned: false, appName: entry.AppName);
+            if (note is null) continue;
+
+            CountKind(note);
             bool matchedImgText = words.Count > 0 && note.Kind == ItemKind.Image && History.HasImageTextHit(note.FilePath, words);
             rows.Add(new BasketRow(note, usedDt, matchedImgText));
         }
 
-        BasketMatchCount = rows.Count;
+        BasketMatchCount = rows.Count + lineRows.Count;
         var filtered = _kindFilter == KindFilter.All
             ? rows
             : rows.Where(r => r.Note.MatchesFilter(_kindFilter)).ToList();
+        var filteredLineRows = _kindFilter == KindFilter.All
+            ? lineRows
+            : lineRows.Where(r => r.Note.MatchesFilter(_kindFilter)).ToList();
 
         _basketGroups.Clear();
+        if (filteredLineRows.Count > 0)
+        {
+            _basketGroups.Add(new BasketGroup(Localization.L("On the line"), filteredLineRows));
+        }
+
         string? currentTitle = null;
         var currentRows = new List<BasketRow>();
         foreach (var row in filtered)
