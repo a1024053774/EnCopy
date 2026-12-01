@@ -217,5 +217,9 @@
   "Arrows, Enter, Tab, Backspace, Delete and Escape stay with the line": "方向键、Enter、Tab、Backspace、Delete 和 Escape 留给绳子和搜索框",
   "{0} already does something while the line is down": "绳子放下时，{0} 已经有别的用途",
   "{0} brings the line down": "{0} 已经用来叫出绳子",
-  "{0} is already the key for “{1}”": "{0} 已经是「{1}」的快捷键"
+  "{0} is already the key for “{1}”": "{0} 已经是「{1}」的快捷键",
+  "Typing with the basket open now also searches the cards still on the line; line matches are grouped at the top.": "打开篮子列表后打字，现在也会搜还挂在绳上的纸；绳上的匹配排在最上面一组。",
+  "Opening EnCopy again brings back Settings, and Ctrl+W closes Settings, cleanup, what's-new windows and the rope.": "再打开一次 EnCopy 会带回设置；Ctrl+W 能关设置、清理、「新东西」小窗，也能收起绳子。",
+  "You can set your own keys for card actions in Settings → Line. They only work while the rope is open, and none are set by default.": "可以在设置「晾衣绳」页给纸的动作自己设快捷键。它们只在绳子打开时有效，默认一个都没有。",
+  "When the rope is full, scroll or press Left and Right to keep going into the basket. Basket cards hang after a little Basket tag, and using one brings it back to the rope head.": "绳子挂满后，滚动或按左右方向键可以接着滑进篮子。篮子里的纸挂在「篮子」小吊牌后面，用了一张它就回到绳头。"
 }

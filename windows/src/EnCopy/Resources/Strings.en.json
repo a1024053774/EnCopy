@@ -217,5 +217,9 @@
   "Arrows, Enter, Tab, Backspace, Delete and Escape stay with the line": "Arrows, Enter, Tab, Backspace, Delete and Escape stay with the line",
   "{0} already does something while the line is down": "{0} already does something while the line is down",
   "{0} brings the line down": "{0} brings the line down",
-  "{0} is already the key for “{1}”": "{0} is already the key for “{1}”"
+  "{0} is already the key for “{1}”": "{0} is already the key for “{1}”",
+  "Typing with the basket open now also searches the cards still on the line; line matches are grouped at the top.": "Typing with the basket open now also searches the cards still on the line; line matches are grouped at the top.",
+  "Opening EnCopy again brings back Settings, and Ctrl+W closes Settings, cleanup, what's-new windows and the rope.": "Opening EnCopy again brings back Settings, and Ctrl+W closes Settings, cleanup, what's-new windows and the rope.",
+  "You can set your own keys for card actions in Settings → Line. They only work while the rope is open, and none are set by default.": "You can set your own keys for card actions in Settings → Line. They only work while the rope is open, and none are set by default.",
+  "When the rope is full, scroll or press Left and Right to keep going into the basket. Basket cards hang after a little Basket tag, and using one brings it back to the rope head.": "When the rope is full, scroll or press Left and Right to keep going into the basket. Basket cards hang after a little Basket tag, and using one brings it back to the rope head."
 }

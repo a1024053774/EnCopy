@@ -9,6 +9,14 @@ public static class WhatsNew
 
     public static IReadOnlyDictionary<string, Entry> Entries => new Dictionary<string, Entry>
     {
+        ["0.4.5"] = new Entry(
+            [
+                Localization.L("Typing with the basket open now also searches the cards still on the line; line matches are grouped at the top."),
+                Localization.L("Opening EnCopy again brings back Settings, and Ctrl+W closes Settings, cleanup, what's-new windows and the rope."),
+                Localization.L("You can set your own keys for card actions in Settings → Line. They only work while the rope is open, and none are set by default."),
+                Localization.L("When the rope is full, scroll or press Left and Right to keep going into the basket. Basket cards hang after a little Basket tag, and using one brings it back to the rope head.")
+            ],
+            null),
         ["0.4.4"] = new Entry(
             [
                 Localization.L("New seasonal theme, Christmas: a holly garland with fairy lights, candy-cane pegs and greeting cards. It is in Settings → Appearance."),
