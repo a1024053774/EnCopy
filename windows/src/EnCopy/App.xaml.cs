@@ -12,8 +12,7 @@ public partial class App : Application
     private const int VkLButton = 0x01;
     private const int VkRButton = 0x02;
 
-    private Mutex? _instanceMutex;
-    private bool _ownsMutex;
+    private SingleInstanceReopen? _singleInstance;
     private SettingsStore? _settingsStore;
     private AppSettings _settings = new();
     private History? _history;
@@ -58,10 +57,13 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        _instanceMutex = new Mutex(initiallyOwned: true, AppIdentity.MutexName, out bool createdNew);
-        _ownsMutex = createdNew;
-        if (!createdNew)
+        _singleInstance = new SingleInstanceReopen(
+            AppIdentity.MutexName,
+            AppIdentity.ReopenEventName,
+            () => Dispatcher.BeginInvoke(new Action(OpenSettingsWindow)));
+        if (!_singleInstance.IsPrimary)
         {
+            _singleInstance.SignalExisting();
             Shutdown();
             return;
         }
@@ -145,6 +147,7 @@ public partial class App : Application
             shareService: _shareService,
             getZoomOnHover: () => _settings.ZoomOnHover,
             onRequestOpenCleanup: OpenCleanupWindow,
+            onRequestOpenSettings: OpenSettingsWindow,
             onMarkupSaved: MarkupSaved);
 
         _line.PropertyChanged += (_, args) =>
@@ -616,15 +619,8 @@ public partial class App : Application
         _searchIndex?.Dispose();
         _trayIcon?.Dispose();
         _history?.Dispose();
-        if (_instanceMutex is not null)
-        {
-            if (_ownsMutex)
-            {
-                _instanceMutex.ReleaseMutex();
-                _ownsMutex = false;
-            }
-            _instanceMutex.Dispose();
-        }
+        _singleInstance?.Dispose();
+        _singleInstance = null;
         base.OnExit(e);
     }
 

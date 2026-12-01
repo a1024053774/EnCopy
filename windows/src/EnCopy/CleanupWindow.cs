@@ -60,6 +60,7 @@ public sealed class CleanupWindow : Window
         MinWidth = 480;
         MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        WindowCloseShortcut.Attach(this);
 
         _debounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
         _debounceTimer.Tick += (_, _) =>

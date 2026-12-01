@@ -55,6 +55,7 @@ public sealed class SettingsWindow : Window
         MinWidth = 560;
         MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        WindowCloseShortcut.Attach(this);
 
         Rebuild();
     }
