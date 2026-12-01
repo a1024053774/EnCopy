@@ -2,9 +2,9 @@
 id: T-091
 title: Windows 绳子挂满后左右滑，接着看篮子里的
 type: build
-status: open
+status: closed
 blocked_by: [T-090]
-claimed_by:
+claimed_by: devin
 supersedes:
 issue: 122
 ---
@@ -25,8 +25,31 @@ issue: 122
 
 ## Acceptance
 
-- [ ] 本地检查：挂满后往右滑，篮子里的纸按最近用到排在绳上最旧的一件右边，空出吊牌的位置；两头件数跟着滑动变；滑到底停住；收起后再叫下来回绳头；→ 走过绳上最旧的一件进到篮子里的纸并跟着滑；点篮子里的那件它回到绳头；搜索、Tab 回绳头；没挂满时滑不动、不出现挤着的纸。检查在关掉往后滑的版本上失败。
-- [ ] 真机：绳上挂满再多复制几条，触摸板两指往左滑（没有触摸板就用滚轮），篮子里的纸接着挂进来，中间有「篮子」吊牌，两头各挤着一叠；点一下篮子里的一张，它回到绳头。留截图。
-- [ ] `windows/scripts/check.ps1` 全绿。
+- [x] 本地检查：挂满后往右滑，篮子里的纸按最近用到排在绳上最旧的一件右边，空出吊牌的位置；两头件数跟着滑动变；滑到底停住；收起后再叫下来回绳头；→ 走过绳上最旧的一件进到篮子里的纸并跟着滑；点篮子里的那件它回到绳头；搜索、Tab 回绳头；没挂满时滑不动、不出现挤着的纸。检查在关掉往后滑的版本上失败。
+- [x] 真机：绳上挂满再多复制几条，触摸板两指往左滑（没有触摸板就用滚轮），篮子里的纸接着挂进来，中间有「篮子」吊牌，两头各挤着一叠；点一下篮子里的一张，它回到绳头。留截图。
+- [x] `windows/scripts/check.ps1` 全绿。
 
 ## Resolution
+
+实现：
+
+- `Line` 增加往后滑的延续模型：绳满且不搜索、不筛种类、篮子列表关着时，篮子里的纸按最近用到懒加载接在绳上最旧一件右边；延续区前空 52 点。正向滚轮或 → 走过绳上最旧一件时按需取出一屏多，不一回读完整只篮子；到底夹住。
+- 用了延续纸（单击复制、粘贴、收藏、T-090 动作召回或取下）会回到绳头/按动作处理，滑动offset与延续区清空；搜索、Tab、打开篮子列表、新东西挂上、绳不再满、再次叫出绳子都会收回延续区。收起过程中不主动跳。
+- `SetVisibleCapacity` 在屏幕容量变大后从历史补齐绳上空位；否则宽屏上启动时先用默认容量保存过绳子，就永远达不到“挂满”。
+- `PaperCardView` 画出延续区里的「篮子」小吊牌、离屏边 80 点的左右两叠纸（张数按 1/3/9/27/81 最多五张、使用当前主题夹子），篮子把手移到右头纸叠下方；纸叠内部标记不用字符串 `Tag`，避免和卡片命中/动画测试冲突。
+- `LinePanel` 普通/Shift+滚轮按精度连续换算成横向滑动；`WM_MOUSEHWHEEL` 也走同一滚动路径。触摸板横向精准滚动在 Windows 上通常进这条硬件横向滚轮消息。
+
+检查证据：
+
+- 契约先红：`evidence/T-091-red-build-current.txt`（契约引用 `TrailItems`/`BunchCounts`/`SlideOffsetForIndex` 时 10 个 CS1061 编译错误）。
+- 模型与视觉契约转绿：`evidence/T-091-focused-first.txt`、`evidence/T-091-focused-visual.txt` 末尾 `[PASS] SlideOnIntoBasket`；视觉断言覆盖左右纸叠与「篮子」吊牌。
+- 自查发现并修复渲染标记干扰动画测试后，`evidence/T-091-seven-themes.txt` 末尾 `[PASS] SevenThemesAndTrayIcon`。
+- 容量补齐修复后聚焦契约仍为绿：`evidence/T-091-focused-backfill.txt`。
+- 全套检查：`evidence/T-091-full-check.txt` 末尾 `[check] PASS`。
+
+真机走查（证据在 `evidence/T-091/`，工具为 `evidence/tools/walk.exe`，原始截图未进 git）：
+
+- `01-line-full-before-slide.png`：开发版种入 14 条隔离文本历史后绳子挂满，右侧显示篮子件数。走查中发现宽屏容量增大时旧 `LineState` 不会回填，已实现 `BackfillFromHistory` 后重新走查。
+- `02-slid-into-basket.png`：在卡片上用滚轮向下滑动后，篮子里的 `T091 walk item 3/2/1/0` 接在绳上最旧一件右边，中间有「篮子」吊牌，左侧已滑过的纸离屏、右头还有未滑到的纸。
+- `03-after-click-basket-card.png`：点击 `T091 walk item 3`，系统剪贴板变成该文本，它回到绳头第一张，绳子滑回起点；被挤下的绳尾回到篮子。
+- `walk-state.json` 记录日常版走查前在跑、走查结束已 `clean-dev.ps1` 并恢复日常版；`ModsDown=0 (clean)`。
