@@ -605,31 +605,61 @@ public sealed class Line : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// T-090：篮子里的卡片先做右键菜单/快捷键动作时回到绳头；取下与回收站不腾位，避免挤掉绳上别的纸。
+    /// T-090：篮子里的卡片先做右键菜单/快捷键动作时回到绳头。召回与动作属于同一笔事务：
+    /// 动作失败或抛错时恢复原来的绳上成员、顺序、容量与历史顺序；成功后才由调用方计入 Use。
     /// </summary>
-    public Note? ReclaimForAction(string filePath, bool makeRoom)
+    public bool TryReclaimForAction(string filePath, bool makeRoom, Func<Note, bool> perform)
     {
         var full = Path.GetFullPath(filePath);
         int idx = _lineItems.FindIndex(x => string.Equals(Path.GetFullPath(x.FilePath), full, StringComparison.OrdinalIgnoreCase));
-        if (idx >= 0) return _lineItems[idx];
+        if (idx >= 0) return perform(_lineItems[idx]);
 
         var rel = History.StoredKeyFor(filePath);
-        if (rel is null) return null;
-        var stampUtc = DateTime.UtcNow;
-        History.Use(filePath, stampUtc);
+        if (rel is null) return false;
         var entry = History.AllEntries().FirstOrDefault(e => string.Equals(Path.GetFullPath(e.FullPath), full, StringComparison.OrdinalIgnoreCase));
-        var note = Note.Load(filePath, rel, stampUtc.ToLocalTime(), pinned: false, appName: entry?.AppName ?? History.AppOf(filePath));
-        if (note is null) return null;
+        var used = entry is not null
+            ? DateTimeOffset.FromUnixTimeMilliseconds((long)(entry.UsedUnix * 1000)).LocalDateTime
+            : DateTime.Now;
+        var note = Note.Load(filePath, rel, used, pinned: false, appName: entry?.AppName ?? History.AppOf(filePath));
+        if (note is null) return false;
 
+        var before = _lineItems.ToList();
+        double beforeScroll = ScrollOffset;
         _lineItems.Insert(PinnedCount, note);
         if (makeRoom)
         {
             TrimToCapacity(protectPaths: [full]);
         }
         ScrollOffset = 0;
+
+        bool ok;
+        try
+        {
+            ok = perform(note);
+        }
+        catch
+        {
+            RestoreSpeculativeReclaim(before, beforeScroll);
+            throw;
+        }
+        if (!ok)
+        {
+            RestoreSpeculativeReclaim(before, beforeScroll);
+            return false;
+        }
+
         SaveLineState();
         RefreshCurrentView();
-        return note;
+        return true;
+    }
+
+    private void RestoreSpeculativeReclaim(List<Note> before, double beforeScroll)
+    {
+        _lineItems.Clear();
+        _lineItems.AddRange(before);
+        ScrollOffset = beforeScroll;
+        SaveLineState();
+        RefreshCurrentView();
     }
 
     public void PickNewest()
