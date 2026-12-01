@@ -463,19 +463,29 @@ public static class Program
             "The close path refuses a borderless panel even if attached by mistake");
 
         string suffix = Guid.NewGuid().ToString("N");
+        int reopenCallbacks = 0;
         using var reopened = new ManualResetEventSlim();
         using var first = new SingleInstanceReopen(
             $"Local\encopy-check-{suffix}",
             $"Local\encopy-check-{suffix}.reopen",
-            () => reopened.Set());
+            () =>
+            {
+                Interlocked.Increment(ref reopenCallbacks);
+                reopened.Set();
+            });
         Check(first.IsPrimary, "First test instance owns its mutex");
-        using var second = new SingleInstanceReopen(
+        var second = new SingleInstanceReopen(
             $"Local\encopy-check-{suffix}",
             $"Local\encopy-check-{suffix}.reopen",
             () => { });
         Check(!second.IsPrimary, "Second test instance does not own the mutex");
         Check(second.SignalExisting(), "Second instance can signal the running instance");
         Check(reopened.Wait(TimeSpan.FromSeconds(2)), "Running instance receives the reopen/settings signal");
+        Check(reopenCallbacks == 1, $"One relaunch signal produces one reopen callback before shutdown (count={reopenCallbacks})");
+        second.Dispose();
+        Thread.Sleep(550);
+        Check(reopenCallbacks == 1,
+            $"Disposing the non-primary relauncher must not emit a second reopen callback (count={reopenCallbacks})");
     }
 
     private static void TestBasketSearchIncludesLineItems()
