@@ -883,7 +883,7 @@ public partial class LinePanel : Window
         QueryBox.CaretBrush = ThemePalette.Brush(ThemePalette.ChromeText(isDark));
         PlaceholderText.Foreground = ThemePalette.Brush(ThemePalette.ChromeSubText(isDark));
         PlaceholderText.Text = _line.BasketOpen
-            ? Localization.L("Type to narrow the basket")
+            ? Localization.L("Type to search the line and the basket")
             : Localization.L("Search all history");
         PlaceholderText.Visibility = string.IsNullOrEmpty(QueryBox.Text) ? Visibility.Visible : Visibility.Collapsed;
 
@@ -1264,7 +1264,7 @@ public partial class LinePanel : Window
         {
             BasketGroupsHost.Children.Add(new TextBlock
             {
-                Text = _line.IsSearching ? Localization.L("Nothing in the basket matches") : Localization.L("The basket is empty"),
+                Text = _line.IsSearching ? Localization.L("Nothing on the line or in the basket matches") : Localization.L("The basket is empty"),
                 FontSize = 13,
                 Foreground = ThemePalette.Brush(ThemePalette.ChromeSubText(isDark)),
                 HorizontalAlignment = HorizontalAlignment.Center,

@@ -56,6 +56,7 @@ public static class Program
             ("RopeSlotsPinMoveToHeadAndOverflow", TestRopeSlotsPinMoveToHeadAndOverflow),
             ("TakeDownPutBackAndMultiSelect", TestTakeDownPutBackAndMultiSelect),
             ("BasketGroupsFilterAndNavigation", TestBasketGroupsFilterAndNavigation),
+            ("BasketSearchIncludesLineItems", TestBasketSearchIncludesLineItems),
             ("QuickLookPreviewListAndFocusContract", TestQuickLookPreviewListAndFocusContract),
             ("ShortcutRecorderAndPersistence", TestShortcutRecorderAndPersistence),
             ("LinePanelRenderAndClickThrough", () => TestLinePanelRenderAndClickThrough(previewDir)),
@@ -417,6 +418,114 @@ public static class Program
             "Basket Left also yields while caret is inside query");
         Check(line.BasketPicked?.FilePath == beforeBasketGroupPick, "Basket group pick unchanged while caret moves inside query");
         line.CloseBasket();
+    }
+
+    private static void TestBasketSearchIncludesLineItems()
+    {
+        Localization.SetLanguageOverride("zh-Hans");
+        using var history = new History();
+        Directory.CreateDirectory(DataFolder.NotesFolder);
+
+        var now = DateTime.Now;
+        string RecordNote(string name, string content, DateTime localStamp)
+        {
+            var p = Path.Combine(DataFolder.NotesFolder, name);
+            File.WriteAllText(p, content, new UTF8Encoding(false));
+            history.Record(p, content, localStamp.ToUniversalTime(), appName: "Notepad");
+            return p;
+        }
+
+        var basketStamp = now.AddMinutes(-30);
+        var basketPath = RecordNote("t088-basket-hit.txt", "篮子里带着 58213 的一条", basketStamp);
+        var pinnedPath = RecordNote("t088-line-pinned-hit.txt", "绳上收藏带着 58213", now.AddMinutes(-20));
+        RecordNote("t088-line-plain.txt", "绳上普通的一条", now.AddMinutes(-15));
+        var newestPath = RecordNote("t088-line-newest-hit.txt", "绳头也带着 58213", now.AddMinutes(-10));
+
+        var line = new Line(history);
+        line.SetVisibleCapacity(3);
+        line.TogglePinByPath(pinnedPath);
+        Check(line.LineItems.Count == 3 &&
+              string.Equals(line.LineItems[0].FilePath, pinnedPath, StringComparison.OrdinalIgnoreCase) &&
+              string.Equals(line.LineItems[1].FilePath, newestPath, StringComparison.OrdinalIgnoreCase),
+            "Fixture line order is pinned first, then newest loose cards");
+
+        line.OpenBasket();
+        Check(line.BasketCount == 1 && line.BasketMatchCount == 1,
+            "Before typing the basket list still counts only basket rows");
+        Check(!line.BasketGroups.Any(g => g.Title == Localization.L("On the line")),
+            "Before typing there is no On the line group");
+
+        line.Query = "58213";
+        Check(line.BasketGroups.Count >= 2, "Searching with the list open must produce line and basket groups");
+        Check(line.BasketGroups[0].Title == Localization.L("On the line"),
+            $"Line matches form the first group (got '{line.BasketGroups[0].Title}')");
+        Check(line.BasketGroups[0].Rows.Count == 2 &&
+              string.Equals(line.BasketGroups[0].Rows[0].Note.FilePath, pinnedPath, StringComparison.OrdinalIgnoreCase) &&
+              string.Equals(line.BasketGroups[0].Rows[1].Note.FilePath, newestPath, StringComparison.OrdinalIgnoreCase),
+            "Line matches stay in left-to-right rope order: pinned first, then newest to oldest");
+        Check(line.BasketGroups[1].Title == Line.BasketGroupTitle(basketStamp) &&
+              line.BasketGroups[1].Rows.Count == 1 &&
+              string.Equals(line.BasketGroups[1].Rows[0].Note.FilePath, basketPath, StringComparison.OrdinalIgnoreCase),
+            "Basket matches keep their date groups below the line group");
+        Check(line.BasketMatchCount == 3 && line.BasketCount == 1,
+            $"Search count includes line rows while the basket handle still counts only the basket (match={line.BasketMatchCount}, basket={line.BasketCount})");
+        Check(line.BasketKindCounts[KindFilter.Text] == 3,
+            $"Kind chip count includes matching line rows before narrowing (text={line.BasketKindCounts.GetValueOrDefault(KindFilter.Text)})");
+        Check(ReferenceEquals(line.BasketGroups[0].Rows[0].Note, line.LineItems[0]),
+            "A row in the On the line group is the rope card object itself, not a duplicate basket card");
+
+        line.KindFilter = KindFilter.Image;
+        Check(!line.BasketGroups.SelectMany(g => g.Rows).Any(r =>
+                  string.Equals(r.Note.FilePath, pinnedPath, StringComparison.OrdinalIgnoreCase) ||
+                  string.Equals(r.Note.FilePath, newestPath, StringComparison.OrdinalIgnoreCase)),
+            "When narrowed to images, matching text cards on the line are not listed");
+        Check(line.BasketKindCounts[KindFilter.Text] == 3,
+            "Kind counts still describe all matches before the image narrowing");
+        line.KindFilter = KindFilter.All;
+
+        var firstLineObject = line.LineItems[0];
+        line.SelectBasketRow(line.BasketGroups[0].Rows[0].Note);
+        Check(ReferenceEquals(line.ResolveActiveBasketNote(), firstLineObject),
+            "Enter/quick-look actions resolve a line row to the rope card itself");
+        var paste = new FakePastePlatform { CanSend = true };
+        var paster = new Paster(line, paste);
+        Check(paster.PastePicked(new IntPtr(100), false) && paste.LastPlainText == firstLineObject.FullText,
+            "Enter pastes the text of the rope card selected in the On the line group");
+        Check(line.LineItems.Count == 3 &&
+              line.LineItems.Count(n => string.Equals(n.FilePath, pinnedPath, StringComparison.OrdinalIgnoreCase)) == 1,
+            "Pasting a line row neither hangs a duplicate nor displaces another rope card");
+
+        line.LoadBasket();
+        var newestRow = line.BasketGroups[0].Rows.First(r => string.Equals(r.Note.FilePath, newestPath, StringComparison.OrdinalIgnoreCase));
+        line.SelectBasketRow(newestRow.Note);
+        int pinsBefore = line.PinnedCount;
+        LineKeyRouter.HandleKeyDown(Key.P, ModifierKeys.Control, false, line.Query, false, line, _ => { }, () => { }, () => { }, () => { });
+        Check(line.PinnedCount == pinsBefore + 1 &&
+              line.LineItems.Count == 3 &&
+              line.LineItems.Count(n => string.Equals(n.FilePath, newestPath, StringComparison.OrdinalIgnoreCase)) == 1,
+            "Ctrl+P pins the rope card itself in place instead of hanging another copy");
+
+        line.Query = string.Empty;
+        var panel = new LinePanel(
+            line,
+            onPasteNotes: (_, _, _) => true,
+            onCopyNotes: _ => true,
+            onVisibilityChanged: () => { },
+            onRequestChangeShortcut: () => { });
+        try
+        {
+            panel.RenderOffscreen(1280, 680, darkOverride: false);
+            Check(VisualContainsText(panel, Localization.L("Type to search the line and the basket")),
+                "Basket search placeholder says typing searches both the line and the basket");
+            line.Query = "no-such-needle-998877";
+            panel.RenderOffscreen(1280, 680, darkOverride: false);
+            Check(VisualContainsText(panel, Localization.L("Nothing on the line or in the basket matches")),
+                "Empty search result says neither the line nor the basket matches");
+        }
+        finally
+        {
+            panel.Close();
+        }
     }
 
     private static void TestQuickLookPreviewListAndFocusContract()
