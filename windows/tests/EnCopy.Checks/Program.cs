@@ -49,6 +49,7 @@ public static class Program
             ("KeyboardAndImeRouting", TestKeyboardAndImeRouting),
             ("ReopenSettingsAndCloseKeys", TestReopenSettingsAndCloseKeys),
             ("LineActionShortcutsAndExecution", TestLineActionShortcutsAndExecution),
+            ("SlideOnIntoBasket", TestSlideOnIntoBasket),
             ("PasteKeyAndUipiFallback", TestPasteKeyAndUipiFallback),
             ("ScreenPlacementMultiMonitorDpi", TestScreenPlacementMultiMonitorDpi),
             ("HotKeyConflictNotice", TestHotKeyConflictNotice),
@@ -507,6 +508,101 @@ public static class Program
         Check(backends.Count == 2 && backends[^1].IsRegistered,
             "The restored summon hotkey is a fresh registration on the injectable backend");
         app.ActiveHotKeyForChecks?.Dispose();
+    }
+
+    private static void TestSlideOnIntoBasket()
+    {
+        using var history = new History();
+        Directory.CreateDirectory(DataFolder.NotesFolder);
+        var now = DateTime.UtcNow;
+        var paths = new List<string>();
+        for (int i = 0; i < 10; i++)
+        {
+            var path = Path.Combine(DataFolder.NotesFolder, $"t091-{i}.txt");
+            File.WriteAllText(path, $"T091 item {i}", new UTF8Encoding(false));
+            history.Record(path, $"T091 item {i}", now.AddMinutes(i - 20), appName: "Notepad");
+            paths.Add(path);
+        }
+
+        var line = new Line(history);
+        line.SetVisibleCapacity(4);
+        Check(line.LineItems.Count == 4, $"fixture line is full with four cards (count={line.LineItems.Count})");
+        Check(string.Equals(line.LineItems[0].FilePath, paths[9], StringComparison.OrdinalIgnoreCase),
+            "newest fixture card is at the rope head");
+        Check(line.ShownItems.Count == 4 && line.TrailItems.Count == 0,
+            "before sliding only the rope's own cards are shown");
+
+        var firstBasket = paths[5];
+        double spacing = ScreenPlacement.CardSpacing;
+        var initialBunches = line.BunchCounts(800);
+        Check(initialBunches.Left == 0 && initialBunches.Right > 0,
+            $"a full line initially has only a right bunch including the unhung basket ({initialBunches})");
+
+        line.ScrollBy(spacing);
+        Check(line.TrailItems.Count >= 1 && line.ShownItems.Count >= 5,
+            "sliding past the oldest rope card hangs the first basket card");
+        Check(string.Equals(line.ShownItems[4].FilePath, firstBasket, StringComparison.OrdinalIgnoreCase),
+            "the first basket continuation is the most recently used basket card");
+        Check(Math.Abs(line.SlideOffsetForIndex(4) - (4 * spacing + 52.0)) < 0.01,
+            "the basket continuation starts after the 52pt tag gap");
+
+        for (int i = 0; i < 8; i++) line.ScrollBy(spacing);
+        var afterSlideBunches = line.BunchCounts(800);
+        Check(afterSlideBunches.Left > 0,
+            $"sliding far enough forms a left bunch of cards already passed ({afterSlideBunches})");
+        double atEnd = line.ScrollOffset;
+        line.ScrollBy(spacing * 4);
+        Check(Math.Abs(line.ScrollOffset - Math.Min(atEnd + spacing * 4, line.MaxScrollOffset())) < 0.01,
+            "the slide clamps at the end instead of running forever");
+
+        line.PickDefault();
+        for (int i = 0; i < 4; i++) line.MovePick(1);
+        Check(line.Picked is not null && string.Equals(line.Picked.FilePath, firstBasket, StringComparison.OrdinalIgnoreCase),
+            "Right past the oldest rope card picks the first basket continuation card");
+        var usedPath = line.Picked!.FilePath;
+        line.Use(usedPath);
+        Check(string.Equals(line.LineItems[0].FilePath, usedPath, StringComparison.OrdinalIgnoreCase),
+            "using a basket continuation card brings it back to the rope head");
+        Check(line.ScrollOffset == 0.0 && line.TrailItems.Count == 0,
+            "using a basket continuation card slides the rope home and puts the trail away");
+
+        line.ScrollBy(spacing * 2);
+        Check(line.TrailItems.Count > 0, "fixture can slide out again before search reset");
+        line.Query = "T091 item";
+        Check(line.TrailItems.Count == 0 && line.ScrollOffset == 0.0,
+            "searching puts the basket continuation away and returns to the head");
+        line.Query = "";
+        line.ScrollBy(spacing * 2);
+        line.KindFilter = KindFilter.Text;
+        Check(line.TrailItems.Count == 0 && line.ScrollOffset == 0.0,
+            "Tab narrowing puts the basket continuation away and returns to the head");
+        line.KindFilter = KindFilter.All;
+
+        line.ScrollBy(spacing * 2);
+        Check(line.TrailItems.Count > 0, "fixture can slide out again before visual assertions");
+        var panel = new LinePanel(line, (_, _, _) => true, _ => true, () => { }, () => { });
+        try
+        {
+            panel.RenderOffscreen(900, 344, darkOverride: false);
+            var root = (FrameworkElement)panel.Content;
+            var canvas = (Canvas)root.FindName("LineCanvas")!;
+            var visualCounts = PaperCardView.SlideVisualCountsForTest(canvas);
+            Check(visualCounts.LeftBunches == 1 && visualCounts.RightBunches == 1,
+                $"a slid line renders both end bunches (got {visualCounts})");
+            Check(visualCounts.BasketTags == 1,
+                $"the basket continuation gap renders the hanging Basket tag (got {visualCounts})");
+            Check(VisualContainsText(panel, Localization.L("Basket")),
+                "the hanging tag says Basket in the active language");
+        }
+        finally
+        {
+            panel.Close();
+        }
+
+        line.SetVisibleCapacity(20);
+        line.ScrollBy(spacing * 3);
+        Check(line.TrailItems.Count == 0,
+            "a line that is no longer full does not hang basket continuation cards");
     }
 
     private static void TestLineActionShortcutsAndExecution()

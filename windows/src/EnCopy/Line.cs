@@ -32,6 +32,7 @@ public sealed class Line : INotifyPropertyChanged
 
     private readonly string _lineStatePath;
     private readonly List<Note> _lineItems = [];
+    private readonly List<Note> _trailItems = [];
     private readonly List<UndoStep> _undoSteps = [];
     private readonly List<BasketGroup> _basketGroups = [];
     private readonly Dictionary<KindFilter, int> _basketKindCounts = new();
@@ -45,6 +46,8 @@ public sealed class Line : INotifyPropertyChanged
     private int _visibleCapacity = 8;
     private int? _keepOnLine;
     private double _scrollOffset;
+    private List<History.StoredEntry>? _trailSource;
+    private int _trailNext;
 
     private int _matchCount;
     private int _totalCount;
@@ -454,17 +457,147 @@ public sealed class Line : INotifyPropertyChanged
     public bool IsSearching => SearchText.Words(_query).Count > 0;
     public bool CanPutBack => _undoSteps.Count > 0;
 
+    // MARK: Sliding on into the basket (T-091)
+
+    public const double TrailGap = 52.0;
+    public IReadOnlyList<Note> TrailItems => _trailItems;
+    public int? TrailFrom => _trailItems.Count == 0 ? null : _lineItems.Count;
+    public bool SlidesOn => !IsSearching && !BasketOpen && _kindFilter == KindFilter.All && _lineItems.Count >= EffectiveMaxItems;
+    public bool Scrolls => _keepOnLine is not null || _trailItems.Count > 0 || (SlidesOn && CanExtendTrail);
+
+    private bool CanExtendTrail => SlidesOn && (_trailSource is null ? BasketCount > 0 : _trailNext < _trailSource.Count);
+
+    public double SlideOffsetForIndex(int index)
+    {
+        double offset = index * ScreenPlacement.CardSpacing;
+        if (TrailFrom is { } from && index >= from)
+        {
+            offset += TrailGap;
+        }
+        return offset;
+    }
+
+    public void DropTrail()
+    {
+        if (_trailItems.Count == 0 && _trailSource is null && _scrollOffset == 0.0) return;
+        ClearTrail();
+        ScrollOffset = 0.0;
+        RefreshCurrentView();
+    }
+
+    private void ClearTrail()
+    {
+        _trailItems.Clear();
+        _trailSource = null;
+        _trailNext = 0;
+    }
+
+    private bool ExtendTrail(int wanted)
+    {
+        if (!SlidesOn || wanted <= _trailItems.Count) return false;
+        if (_trailSource is null)
+        {
+            var onLine = OnLinePathSet();
+            _trailSource = History.AllEntries()
+                .Where(e => !onLine.Contains(Path.GetFullPath(e.FullPath)))
+                .ToList();
+            _trailNext = 0;
+        }
+
+        bool added = false;
+        while (_trailItems.Count < wanted && _trailNext < _trailSource.Count)
+        {
+            var entry = _trailSource[_trailNext];
+            _trailNext++;
+            var used = DateTimeOffset.FromUnixTimeMilliseconds((long)(entry.UsedUnix * 1000)).LocalDateTime;
+            if (Note.Load(entry.FullPath, entry.RelativePath, used, pinned: false, appName: entry.AppName) is { } note)
+            {
+                _trailItems.Add(note);
+                added = true;
+            }
+        }
+
+        if (added)
+        {
+            RefreshCurrentView();
+        }
+        return added;
+    }
+
+    private int UnhungTrailCount()
+    {
+        if (!SlidesOn) return 0;
+        if (_trailSource is null) return BasketCount;
+        return Math.Max(0, _trailSource.Count - _trailNext);
+    }
+
+    public static int BunchPapersForCount(int count)
+    {
+        if (count <= 0) return 0;
+        int papers = 1;
+        int next = 3;
+        while (count >= next && papers < 5)
+        {
+            papers++;
+            next *= 3;
+        }
+        return papers;
+    }
+
+    public (int Left, int Right) BunchCounts(double width)
+    {
+        if (IsSearching || BasketOpen || _kindFilter != KindFilter.All) return (0, 0);
+        int visibleCount = Math.Max(1, _visibleCapacity);
+        double spacing = ScreenPlacement.CardSpacing;
+        double first = width / 2.0 - (visibleCount - 1) * spacing / 2.0;
+        int pinned = PinnedCount;
+        bool anchorPinned = Scrolls && pinned > 0 && pinned < visibleCount - 1;
+        int lead = anchorPinned ? pinned : 0;
+        double low = first + lead * spacing - spacing / 2.0;
+        double high = first + (visibleCount - 1) * spacing + spacing / 2.0;
+        int left = 0;
+        int right = 0;
+        for (int i = 0; i < ShownItems.Count; i++)
+        {
+            if (i < pinned) continue;
+            double x = first + SlideOffsetForIndex(i) - _scrollOffset;
+            if (x < low) left++;
+            else if (x > high) right++;
+        }
+        right += UnhungTrailCount();
+        return (left, right);
+    }
+
     public void SetVisibleCapacity(int count)
     {
         VisibleCapacity = count;
         TrimToCapacity();
+        BackfillFromHistory();
         SaveLineState();
         RefreshCurrentView();
+    }
+
+    private void BackfillFromHistory()
+    {
+        if (_lineItems.Count >= EffectiveMaxItems) return;
+        var existing = OnLinePathSet();
+        foreach (var entry in History.AllEntries())
+        {
+            if (_lineItems.Count >= EffectiveMaxItems) break;
+            if (existing.Contains(Path.GetFullPath(entry.FullPath))) continue;
+            var used = DateTimeOffset.FromUnixTimeMilliseconds((long)(entry.UsedUnix * 1000)).LocalDateTime;
+            if (Note.Load(entry.FullPath, entry.RelativePath, used, pinned: false, appName: entry.AppName) is { } note)
+            {
+                _lineItems.Add(note);
+                existing.Add(Path.GetFullPath(entry.FullPath));
+            }
+        }
     }
 
     public void SetKeepOnLine(int? keepOnLine)
     {
         KeepOnLine = keepOnLine is { } k && AppSettings.KeepChoices.Contains(k) ? k : null;
+        ClearTrail();
         ScrollOffset = 0;
         TrimToCapacity();
         SaveLineState();
@@ -555,6 +688,7 @@ public sealed class Line : INotifyPropertyChanged
         _lineItems.Insert(insertAt, note);
         TrimToCapacity(protectPaths: [full]);
         SaveLineState();
+        ClearTrail();
         ScrollOffset = 0;
         RefreshCurrentView();
         PickDefault();
@@ -600,6 +734,8 @@ public sealed class Line : INotifyPropertyChanged
             }
         }
 
+        ClearTrail();
+        ScrollOffset = 0;
         SaveLineState();
         RefreshCurrentView();
     }
@@ -648,6 +784,8 @@ public sealed class Line : INotifyPropertyChanged
             return false;
         }
 
+        ClearTrail();
+        ScrollOffset = 0;
         SaveLineState();
         RefreshCurrentView();
         return true;
@@ -708,6 +846,11 @@ public sealed class Line : INotifyPropertyChanged
             return;
         }
 
+        if (step > 0 && idx == _lineItems.Count - 1)
+        {
+            ExtendTrail(_trailItems.Count + _visibleCapacity);
+        }
+
         int next = Math.Clamp(idx + step, 0, ShownItems.Count - 1);
         var nextNote = ShownItems[next];
         if (extendSelection)
@@ -748,14 +891,25 @@ public sealed class Line : INotifyPropertyChanged
 
     public void ScrollBy(double deltaDip)
     {
+        if (deltaDip > 0)
+        {
+            int wanted = (int)Math.Ceiling((_scrollOffset + deltaDip) / ScreenPlacement.CardSpacing) + 2 * _visibleCapacity - _lineItems.Count;
+            ExtendTrail(wanted);
+        }
         double maxScroll = MaxScrollOffset();
         ScrollOffset = Math.Clamp(_scrollOffset + deltaDip, 0.0, maxScroll);
     }
 
     public double MaxScrollOffset()
     {
-        if (_keepOnLine is null || ShownItems.Count <= _visibleCapacity) return 0.0;
-        return Math.Max(0, ShownItems.Count - _visibleCapacity) * ScreenPlacement.CardSpacing;
+        if (!Scrolls) return 0.0;
+        double max = Math.Max(0, ShownItems.Count - _visibleCapacity) * ScreenPlacement.CardSpacing +
+            (_trailItems.Count == 0 ? 0.0 : TrailGap);
+        if (max == 0.0 && CanExtendTrail)
+        {
+            return ScreenPlacement.CardSpacing;
+        }
+        return max;
     }
 
     // MARK: Pin / Unpin (Ctrl+P)
@@ -844,6 +998,8 @@ public sealed class Line : INotifyPropertyChanged
                 DisplacedLoosePaths: displaced.Select(d => d.FilePath).ToList())
         ]);
 
+        ClearTrail();
+        ScrollOffset = 0;
         SaveLineState();
         RefreshCurrentView();
     }
@@ -946,6 +1102,12 @@ public sealed class Line : INotifyPropertyChanged
         }
 
         PushUndoStep(prepared);
+        var takenPaths = new HashSet<string>(targets.Select(n => Path.GetFullPath(n.FilePath)), StringComparer.OrdinalIgnoreCase);
+        if (_trailItems.Any(n => takenPaths.Contains(Path.GetFullPath(n.FilePath))))
+        {
+            ClearTrail();
+            ScrollOffset = 0;
+        }
         SaveLineState();
         RefreshCurrentView();
         if (BasketOpen) LoadBasket();
@@ -1689,6 +1851,11 @@ public sealed class Line : INotifyPropertyChanged
 
     private void RefreshCurrentView()
     {
+        if ((_trailItems.Count > 0 || _trailSource is not null) && !SlidesOn)
+        {
+            ClearTrail();
+        }
+
         var allEntries = History.AllEntries();
         var onLine = OnLinePathSet();
         TotalCount = allEntries.Count;
@@ -1709,9 +1876,17 @@ public sealed class Line : INotifyPropertyChanged
         IReadOnlyList<Note> visible;
         if (words.Count == 0)
         {
-            visible = _kindFilter == KindFilter.All
-                ? _lineItems
-                : _lineItems.Where(n => n.MatchesFilter(_kindFilter)).ToList();
+            if (_kindFilter == KindFilter.All)
+            {
+                var withTrail = new List<Note>(_lineItems.Count + _trailItems.Count);
+                withTrail.AddRange(_lineItems);
+                withTrail.AddRange(_trailItems);
+                visible = withTrail;
+            }
+            else
+            {
+                visible = _lineItems.Where(n => n.MatchesFilter(_kindFilter)).ToList();
+            }
             MatchCount = visible.Count;
         }
         else
@@ -1916,7 +2091,7 @@ public sealed class Line : INotifyPropertyChanged
 
     private void EnsureIndexVisible(int shownIndex)
     {
-        if (_keepOnLine is null || ShownItems.Count <= _visibleCapacity) return;
+        if (!Scrolls || ShownItems.Count <= _visibleCapacity) return;
         double spacing = ScreenPlacement.CardSpacing;
         int pinned = !IsSearching && KindFilter == KindFilter.All ? PinnedCount : 0;
         bool anchorPinned = pinned > 0 && pinned < _visibleCapacity - 1;
@@ -1927,14 +2102,15 @@ public sealed class Line : INotifyPropertyChanged
 
         double leftEdge = (anchorPinned ? pinned : 0) * spacing;
         double rightEdge = (_visibleCapacity - 1) * spacing;
-        double cardPos = shownIndex * spacing - _scrollOffset;
+        double cardOffset = SlideOffsetForIndex(shownIndex);
+        double cardPos = cardOffset - _scrollOffset;
         if (cardPos < leftEdge)
         {
-            ScrollOffset = Math.Clamp(shownIndex * spacing - leftEdge, 0.0, MaxScrollOffset());
+            ScrollOffset = Math.Clamp(cardOffset - leftEdge, 0.0, MaxScrollOffset());
         }
         else if (cardPos > rightEdge)
         {
-            ScrollOffset = Math.Clamp(shownIndex * spacing - rightEdge, 0.0, MaxScrollOffset());
+            ScrollOffset = Math.Clamp(cardOffset - rightEdge, 0.0, MaxScrollOffset());
         }
     }
 

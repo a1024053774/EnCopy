@@ -202,6 +202,15 @@ public static class PaperCardView
             .ToArray();
     }
 
+
+    private sealed record SlideVisualMarker(string Name);
+
+    public static (int LeftBunches, int RightBunches, int BasketTags) SlideVisualCountsForTest(Canvas canvas)
+    {
+        int CountTag(string tag) => canvas.Children.OfType<FrameworkElement>().Count(fe => fe.Tag is SlideVisualMarker marker && marker.Name == tag);
+        return (CountTag("encopy-slide-bunch-left"), CountTag("encopy-slide-bunch-right"), CountTag("encopy-basket-trail-tag"));
+    }
+
     public static UIElement BuildRopeAndCards(
         Canvas canvas,
         double canvasWidth,
@@ -224,7 +233,7 @@ public static class PaperCardView
         UIElement? knotElement = null;
         double? recordedKnotX = null;
         System.Windows.Shapes.Line? basketCord = null;
-        double basketHandleX = canvasWidth - 96.0;
+        double basketHandleX = canvasWidth - ScreenPlacement.BunchInset;
         var cardHandles = new List<CardMotionHandle>();
 
         var shown = line.ShownItems;
@@ -244,7 +253,7 @@ public static class PaperCardView
         }
         else
         {
-            bool scrolling = line.KeepOnLine is not null && count > line.VisibleCapacity;
+            bool scrolling = line.Scrolls && count > line.VisibleCapacity;
             bool anchorPinned = scrolling && pinnedInShown > 0 && pinnedInShown < line.VisibleCapacity - 1;
             double firstSlotX = scrolling
                 ? canvasWidth / 2.0 - (line.VisibleCapacity - 1) * ScreenPlacement.CardSpacing / 2.0
@@ -257,7 +266,7 @@ public static class PaperCardView
                 if (scrolling)
                 {
                     bool stays = anchorPinned && index < pinnedInShown;
-                    return firstSlotX + index * ScreenPlacement.CardSpacing - (stays ? 0.0 : line.ScrollOffset);
+                    return firstSlotX + line.SlideOffsetForIndex(index) - (stays ? 0.0 : line.ScrollOffset);
                 }
                 return canvasWidth / 2.0 - gaps * fittedStep / 2.0 + index * fittedStep;
             }
@@ -288,6 +297,29 @@ public static class PaperCardView
                 canvas.Children.Add(knot);
                 knotElement = knot;
                 recordedKnotX = kx;
+            }
+
+            if (!line.IsSearching && !line.BasketOpen && line.KindFilter == KindFilter.All)
+            {
+                var bunchCounts = line.BunchCounts(canvasWidth);
+                if (bunchCounts.Left > 0)
+                {
+                    var bunch = BuildBunch(bunchCounts.Left, rightSide: false, isDark, theme);
+                    double bx = ScreenPlacement.BunchInset;
+                    Canvas.SetLeft(bunch, bx - 18);
+                    Canvas.SetTop(bunch, ScreenPlacement.RopeY(bx, canvasWidth, sagScale) - 6);
+                    Panel.SetZIndex(bunch, 1);
+                    canvas.Children.Add(bunch);
+                }
+                if (bunchCounts.Right > 0)
+                {
+                    var bunch = BuildBunch(bunchCounts.Right, rightSide: true, isDark, theme);
+                    double bx = canvasWidth - ScreenPlacement.BunchInset;
+                    Canvas.SetLeft(bunch, bx - 18);
+                    Canvas.SetTop(bunch, ScreenPlacement.RopeY(bx, canvasWidth, sagScale) - 6);
+                    Panel.SetZIndex(bunch, 1);
+                    canvas.Children.Add(bunch);
+                }
             }
 
             for (int i = 0; i < count; i++)
@@ -340,6 +372,19 @@ public static class PaperCardView
                 Panel.SetZIndex(cardVisual, i < pinnedInShown ? 25 : (isPicked ? 20 : 2));
                 canvas.Children.Add(cardVisual);
                 cardHandles.Add(new CardMotionHandle(note.FilePath, Line.TiltFor(note.FilePath), cx, cardVisual, rotateTx, hopTx, pegScaleTx));
+            }
+
+            if (line.TrailFrom is { } trailFrom && line.TrailItems.Count > 0 && trailFrom > 0 && trailFrom < count)
+            {
+                double gapX = (CardCenterX(trailFrom - 1) + CardCenterX(trailFrom)) / 2.0;
+                if (gapX > -30 && gapX < canvasWidth + 30)
+                {
+                    var tag = BuildBasketTrailTag(isDark, theme);
+                    Canvas.SetLeft(tag, gapX - 22);
+                    Canvas.SetTop(tag, ScreenPlacement.RopeY(gapX, canvasWidth, sagScale) + 1);
+                    Panel.SetZIndex(tag, 3);
+                    canvas.Children.Add(tag);
+                }
             }
         }
 
@@ -2291,6 +2336,88 @@ public static class PaperCardView
                 });
                 return (bezier, []);
         }
+    }
+
+    private static FrameworkElement BuildBunch(int count, bool rightSide, bool isDark, LineTheme theme)
+    {
+        int papers = Line.BunchPapersForCount(count);
+        var host = new Canvas
+        {
+            Width = 36,
+            Height = 42,
+            Tag = new SlideVisualMarker(rightSide ? "encopy-slide-bunch-right" : "encopy-slide-bunch-left"),
+            IsHitTestVisible = false
+        };
+
+        for (int i = papers - 1; i >= 0; i--)
+        {
+            var paper = i % 3 == 1 ? PaperKind.Receipt : (i % 3 == 2 ? PaperKind.Tag : PaperKind.Polaroid);
+            var sheet = new Border
+            {
+                Width = 20,
+                Height = 28,
+                CornerRadius = new CornerRadius(Math.Max(2.0, ThemePalette.CardCorner(theme) * 0.45)),
+                Background = ThemePalette.Brush(ThemePalette.CardFill(theme, paper)),
+                BorderBrush = ThemePalette.Brush(isDark ? Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x35, 0x45, 0x35, 0x22)),
+                BorderThickness = new Thickness(0.8),
+                RenderTransformOrigin = new Point(0.5, 0.08),
+                RenderTransform = new RotateTransform((rightSide ? 1 : -1) * (i - papers / 2.0) * 2.4)
+            };
+            double inward = rightSide ? (papers - 1 - i) * 2.0 : i * 2.0;
+            Canvas.SetLeft(sheet, (rightSide ? 11 : 5) + inward);
+            Canvas.SetTop(sheet, 9 + i * 1.2);
+            host.Children.Add(sheet);
+        }
+
+        var peg = BuildThemePeg(theme, pinned: false);
+        Canvas.SetLeft(peg, 18 - peg.Width / 2.0);
+        Canvas.SetTop(peg, 0);
+        host.Children.Add(peg);
+        return host;
+    }
+
+    private static FrameworkElement BuildBasketTrailTag(bool isDark, LineTheme theme)
+    {
+        var host = new Canvas
+        {
+            Width = 44,
+            Height = 42,
+            Tag = new SlideVisualMarker("encopy-basket-trail-tag"),
+            IsHitTestVisible = false,
+            RenderTransformOrigin = new Point(0.5, 0.0),
+            RenderTransform = new RotateTransform(-5)
+        };
+        host.Children.Add(new System.Windows.Shapes.Line
+        {
+            X1 = 22,
+            Y1 = 0,
+            X2 = 22,
+            Y2 = 10,
+            Stroke = ThemePalette.Brush(RopeMainForTheme(theme, isDark)),
+            StrokeThickness = 1.1
+        });
+        var label = new Border
+        {
+            Width = 40,
+            Height = 23,
+            CornerRadius = new CornerRadius(4),
+            Background = ThemePalette.Brush(ThemePalette.KraftFill),
+            BorderBrush = ThemePalette.Brush(Color.FromArgb(0x55, 0x58, 0x43, 0x22)),
+            BorderThickness = new Thickness(0.9),
+            Child = new TextBlock
+            {
+                Text = Localization.L("Basket"),
+                FontSize = 10,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = ThemePalette.Brush(ThemePalette.CardInk(theme, PaperKind.Tag)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+        Canvas.SetLeft(label, 2);
+        Canvas.SetTop(label, 9);
+        host.Children.Add(label);
+        return host;
     }
 
     private static UIElement BuildEmptyHint(bool filtering, bool isDark)
