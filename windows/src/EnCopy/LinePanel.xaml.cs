@@ -1096,80 +1096,92 @@ public partial class LinePanel : Window
 
         var full = Path.GetFullPath(note.FilePath);
         bool destructive = action is LineAction.TakeDown or LineAction.MoveToRecycleBin;
-        var target = _line.LineItems.FirstOrDefault(n => string.Equals(Path.GetFullPath(n.FilePath), full, StringComparison.OrdinalIgnoreCase));
-        target ??= _line.ReclaimForAction(full, makeRoom: !destructive);
-        if (target is null) return false;
+        Note? target = null;
 
-        switch (action)
+        bool PerformPrepared(Note prepared)
         {
-            case LineAction.Copy:
-                if (!_onCopyNotes([target])) return false;
-                _line.Use(target.FilePath);
-                _motion.TriggerHop(target.FilePath);
-                FlashCopiedFeedback(target.FilePath);
-                return true;
-
-            case LineAction.CopyPath:
-                var pathsText = string.Join(Environment.NewLine, target.FileTargets.Count > 0 ? target.FileTargets : [target.FilePath]);
-                var pathNote = Note.Parse(target.FilePath, target.RelativePath, pathsText, DateTime.Now);
-                return _onCopyNotes([pathNote]);
-
-            case LineAction.Open:
-                var openPath = target.FileTargets.FirstOrDefault() ?? target.FilePath;
-                if (!File.Exists(openPath) && !Directory.Exists(openPath)) return false;
-                Process.Start(new ProcessStartInfo { FileName = openPath, UseShellExecute = true });
-                return true;
-
-            case LineAction.OpenLink:
-                if (target.Link is not { } uri) return false;
-                Process.Start(new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true });
-                return true;
-
-            case LineAction.Hold:
-                return _heldManager?.Hold(
-                    target,
-                    _line,
-                    _onCopyNotes,
-                    onHangBack: (p, fromRect, snap) => AnimateHeldReturn(p, fromRect, snap),
-                    showWindow: showHeldWindow) == true;
-
-            case LineAction.Markup:
-                OpenMarkup(target.FilePath);
-                return true;
-
-            case LineAction.ShowInExplorer:
-                var revealPath = target.FileTargets.FirstOrDefault() ?? target.FilePath;
-                if (!File.Exists(revealPath) && !Directory.Exists(revealPath)) return false;
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = "explorer.exe",
-                    Arguments = $"/select,\"{Path.GetFullPath(revealPath)}\"",
-                    UseShellExecute = true
-                });
-                return true;
-
-            case LineAction.SaveToDesktop:
-                return _line.SaveToDesktop([target]).Count > 0;
-
-            case LineAction.TakeDown:
-                if (cardVisual is not null)
-                {
-                    DiscardSingleCardWithFall(target, cardVisual);
+            target = prepared;
+            switch (action)
+            {
+                case LineAction.Copy:
+                    if (!_onCopyNotes([prepared])) return false;
+                    _motion.TriggerHop(prepared.FilePath);
+                    FlashCopiedFeedback(prepared.FilePath);
                     return true;
-                }
-                return _line.TakeDownNotes([target]);
 
-            case LineAction.MoveToRecycleBin:
-                bool moved = _line.TakeDownNotes([target], sendToRecycleBin: true);
-                if (moved && cardVisual is not null)
-                {
-                    FlightOverlay.FallCard(cardVisual, GetVisualScreenDip(cardVisual), Line.TiltFor(target.FilePath));
-                }
-                return moved;
+                case LineAction.CopyPath:
+                    var pathsText = string.Join(Environment.NewLine, prepared.FileTargets.Count > 0 ? prepared.FileTargets : [prepared.FilePath]);
+                    var pathNote = Note.Parse(prepared.FilePath, prepared.RelativePath, pathsText, DateTime.Now);
+                    return _onCopyNotes([pathNote]);
 
-            default:
-                return false;
+                case LineAction.Open:
+                    var openPath = prepared.FileTargets.FirstOrDefault() ?? prepared.FilePath;
+                    if (!File.Exists(openPath) && !Directory.Exists(openPath)) return false;
+                    Process.Start(new ProcessStartInfo { FileName = openPath, UseShellExecute = true });
+                    return true;
+
+                case LineAction.OpenLink:
+                    if (prepared.Link is not { } uri) return false;
+                    Process.Start(new ProcessStartInfo { FileName = uri.AbsoluteUri, UseShellExecute = true });
+                    return true;
+
+                case LineAction.Hold:
+                    return _heldManager?.Hold(
+                        prepared,
+                        _line,
+                        _onCopyNotes,
+                        onHangBack: (p, fromRect, snap) => AnimateHeldReturn(p, fromRect, snap),
+                        showWindow: showHeldWindow) == true;
+
+                case LineAction.Markup:
+                    OpenMarkup(prepared.FilePath);
+                    return true;
+
+                case LineAction.ShowInExplorer:
+                    var revealPath = prepared.FileTargets.FirstOrDefault() ?? prepared.FilePath;
+                    if (!File.Exists(revealPath) && !Directory.Exists(revealPath)) return false;
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "explorer.exe",
+                        Arguments = $"/select,\"{Path.GetFullPath(revealPath)}\"",
+                        UseShellExecute = true
+                    });
+                    return true;
+
+                case LineAction.SaveToDesktop:
+                    return _line.SaveToDesktop([prepared]).Count > 0;
+
+                case LineAction.TakeDown:
+                    if (cardVisual is not null)
+                    {
+                        DiscardSingleCardWithFall(prepared, cardVisual);
+                        return true;
+                    }
+                    return _line.TakeDownNotes([prepared]);
+
+                case LineAction.MoveToRecycleBin:
+                    bool moved = _line.TakeDownNotes([prepared], sendToRecycleBin: true);
+                    if (moved && cardVisual is not null)
+                    {
+                        FlightOverlay.FallCard(cardVisual, GetVisualScreenDip(cardVisual), Line.TiltFor(prepared.FilePath));
+                    }
+                    return moved;
+
+                default:
+                    return false;
+            }
         }
+
+        var onLine = _line.LineItems.FirstOrDefault(n => string.Equals(Path.GetFullPath(n.FilePath), full, StringComparison.OrdinalIgnoreCase));
+        bool performed = onLine is not null
+            ? PerformPrepared(onLine)
+            : _line.TryReclaimForAction(full, makeRoom: !destructive, PerformPrepared);
+        if (!performed || target is null) return false;
+        if (!destructive)
+        {
+            _line.Use(target.FilePath);
+        }
+        return true;
     }
 
     private string? LineActionGesture(LineAction action) => _getLineActionShortcut?.Invoke(action)?.Display;

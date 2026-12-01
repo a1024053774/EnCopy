@@ -487,6 +487,26 @@ public static class Program
         Thread.Sleep(550);
         Check(reopenCallbacks == 1,
             $"Disposing the non-primary relauncher must not emit a second reopen callback (count={reopenCallbacks})");
+
+        var app = new App();
+        var backends = new List<FakeHotKeyBackend>();
+        app.HotKeyFactoryForChecks = (shortcut, pressed) =>
+        {
+            var backend = new FakeHotKeyBackend(succeeds: true);
+            backends.Add(backend);
+            return new HotKey(shortcut, pressed, backend);
+        };
+        Check(app.ApplyHotKey(Shortcut.Standard) && app.ActiveHotKeyForChecks?.IsRegistered == true,
+            "Fixture summon hotkey is registered through the injectable backend");
+        var firstBackend = backends[^1];
+        app.SuspendHotKeyForRecorder();
+        Check(app.ActiveHotKeyForChecks is null && !firstBackend.IsRegistered,
+            "Opening a recorder suspends the active summon hotkey");
+        Check(app.RestoreHotKeyAfterRecorder() && app.ActiveHotKeyForChecks?.IsRegistered == true,
+            "Closing a recorder restores the configured summon hotkey");
+        Check(backends.Count == 2 && backends[^1].IsRegistered,
+            "The restored summon hotkey is a fresh registration on the injectable backend");
+        app.ActiveHotKeyForChecks?.Dispose();
     }
 
     private static void TestLineActionShortcutsAndExecution()
@@ -610,6 +630,45 @@ public static class Program
                 "Open Link is not offered on plain text");
             Check(line.LineItems.Select(n => n.FilePath).SequenceEqual(beforeInvalid),
                 "An unavailable action leaves the basket card where it is");
+
+            var failingCopyPanel = new LinePanel(
+                line,
+                onPasteNotes: (_, _, _) => true,
+                onCopyNotes: _ => false,
+                onVisibilityChanged: () => { },
+                onRequestChangeShortcut: () => { },
+                heldManager: heldMgr);
+            try
+            {
+                var beforeFailedCopy = line.LineItems.Select(n => n.FilePath).ToArray();
+                var historyBeforeFailedCopy = history.AllEntries().Select(e => e.FullPath).ToArray();
+                Check(!failingCopyPanel.PerformLineAction(LineAction.Copy, basketTake, showHeldWindow: false),
+                    "A clipboard write failure makes basket Copy fail");
+                Check(line.LineItems.Select(n => n.FilePath).SequenceEqual(beforeFailedCopy),
+                    "A failed basket Copy rolls the speculative rope reclaim back");
+                Check(line.LineItems.Count == 3,
+                    "A failed basket Copy restores rope capacity");
+                Check(history.AllEntries().Select(e => e.FullPath).SequenceEqual(historyBeforeFailedCopy),
+                    "A failed basket Copy does not consume a history use");
+            }
+            finally
+            {
+                failingCopyPanel.Close();
+            }
+
+            using (var lockStream = new FileStream(basketTakePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var beforeFailedTake = line.LineItems.Select(n => n.FilePath).ToArray();
+                var historyBeforeFailedTake = history.AllEntries().Select(e => e.FullPath).ToArray();
+                Check(!panel.PerformLineAction(LineAction.TakeDown, basketTake, showHeldWindow: false),
+                    "A locked basket file makes Take down fail");
+                Check(line.LineItems.Select(n => n.FilePath).SequenceEqual(beforeFailedTake),
+                    "A failed basket Take down rolls the speculative rope reclaim back");
+                Check(line.LineItems.Count == 3,
+                    "A failed basket Take down restores rope capacity");
+                Check(history.AllEntries().Select(e => e.FullPath).SequenceEqual(historyBeforeFailedTake),
+                    "A failed basket Take down does not consume a history use");
+            }
 
             Check(panel.PerformLineAction(LineAction.Hold, basketHold, showHeldWindow: false),
                 "Hold is performed through the shared line-action path");
@@ -4032,10 +4091,15 @@ public static class Program
     private sealed class FakeHotKeyBackend : IHotKeyBackend
     {
         private readonly bool _succeeds;
+        public bool IsRegistered { get; private set; }
         public FakeHotKeyBackend(bool succeeds) => _succeeds = succeeds;
-        public bool Register(Shortcut shortcut, Action onPressed) => _succeeds;
-        public void Unregister() { }
-        public void Dispose() { }
+        public bool Register(Shortcut shortcut, Action onPressed)
+        {
+            IsRegistered = _succeeds;
+            return _succeeds;
+        }
+        public void Unregister() => IsRegistered = false;
+        public void Dispose() => IsRegistered = false;
     }
 
     private sealed class ScriptedOcrBackend : IOcrBackend

@@ -28,6 +28,8 @@ public partial class App : Application
     private PasteHint? _pasteHint;
     private Paster? _paster;
     private HotKey? _hotKey;
+    private Shortcut? _recorderRestoreShortcut;
+    private Func<Shortcut, Action, HotKey>? _hotKeyFactoryForChecks;
     private TrayIcon? _trayIcon;
     private ShortcutRecorderWindow? _recorder;
     private SettingsWindow? _settingsWindow;
@@ -361,7 +363,24 @@ public partial class App : Application
     /// <summary>
     /// 全应用唯一的热键实例化与切换入口，保证全局仅占用一个快捷键。
     /// </summary>
-    private bool ApplyHotKey(Shortcut? shortcut)
+    internal Func<Shortcut, Action, HotKey>? HotKeyFactoryForChecks
+    {
+        get => _hotKeyFactoryForChecks;
+        set => _hotKeyFactoryForChecks = value;
+    }
+
+    internal HotKey? ActiveHotKeyForChecks => _hotKey;
+
+    internal void SuspendHotKeyForRecorder()
+    {
+        _recorderRestoreShortcut = _settings.GetActiveShortcut();
+        _hotKey?.Dispose();
+        _hotKey = null;
+    }
+
+    internal bool RestoreHotKeyAfterRecorder() => ApplyHotKey(_recorderRestoreShortcut);
+
+    internal bool ApplyHotKey(Shortcut? shortcut)
     {
         _hotKey?.Dispose();
         _hotKey = null;
@@ -374,7 +393,8 @@ public partial class App : Application
         }
 
         // 全局唯一热键注册处；被占用时不崩溃，提醒用户并保留托盘唤起。
-        _hotKey = new HotKey(s, () => _panel?.SummonOrToggle());
+        _hotKey = _hotKeyFactoryForChecks?.Invoke(s, () => _panel?.SummonOrToggle())
+                  ?? new HotKey(s, () => _panel?.SummonOrToggle());
         bool ok = _hotKey.IsRegistered;
         _panel?.SetConflictNotice(ok ? null : Localization.Format("Shortcut {0} is in use by another app.", s.Display));
         RefreshTrayState();
@@ -395,8 +415,7 @@ public partial class App : Application
         }
 
         var current = _settings.GetActiveShortcut();
-        _hotKey?.Dispose();
-        _hotKey = null;
+        SuspendHotKeyForRecorder();
 
         _recorder = new ShortcutRecorderWindow(
             current,
@@ -432,9 +451,14 @@ public partial class App : Application
         }
 
         var current = _settings.GetLineActionShortcut(action);
+        SuspendHotKeyForRecorder();
         _recorder = new ShortcutRecorderWindow(
             current,
-            tryApplyOnly: _ => true,
+            tryApplyOnly: _ =>
+            {
+                RestoreHotKeyAfterRecorder();
+                return true;
+            },
             commitShortcut: chosen =>
             {
                 _settings.SetLineActionShortcut(action, chosen);
