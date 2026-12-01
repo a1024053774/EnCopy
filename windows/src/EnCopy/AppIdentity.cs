@@ -9,11 +9,13 @@ public static class AppIdentity
     public const bool IsDev = false;
     public const string AppName = "EnCopy";
     public const string MutexName = @"Local\app.encopy.EnCopy";
+    public const string ReopenEventName = @"Local\app.encopy.EnCopy.reopen";
     public const string RegistryRunValueName = "EnCopy";
 #else
     public const bool IsDev = true;
     public const string AppName = "EnCopy Dev";
     public const string MutexName = @"Local\app.encopy.EnCopy.dev";
+    public const string ReopenEventName = @"Local\app.encopy.EnCopy.dev.reopen";
     public const string RegistryRunValueName = "EnCopyDev";
 #endif
 }

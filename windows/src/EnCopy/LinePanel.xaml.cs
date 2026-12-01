@@ -36,11 +36,25 @@ public static class LineKeyRouter
         bool? canUndoQuery = null,
         bool caretAtEnd = true,
         Action? openCleanup = null,
-        Action? openQuickLook = null)
+        Action? openQuickLook = null,
+        Action? openSettings = null)
     {
         if (isImeComposing || key == Key.ImeProcessed || key == Key.DeadCharProcessed)
         {
             return false;
+        }
+
+        if (modifiers == ModifierKeys.Control && key == Key.W)
+        {
+            dismiss();
+            return true;
+        }
+
+        if (modifiers == ModifierKeys.Control && key == Key.OemComma && openSettings is not null)
+        {
+            dismiss();
+            openSettings();
+            return true;
         }
 
         if (modifiers == ModifierKeys.Control && key == Key.Y && openQuickLook is not null)
@@ -191,6 +205,7 @@ public partial class LinePanel : Window
     private readonly Action _onVisibilityChanged;
     private readonly Action _onRequestChangeShortcut;
     private readonly Action? _onRequestOpenCleanup;
+    private readonly Action? _onRequestOpenSettings;
     private readonly HeldWindowManager? _heldManager;
     private readonly WindowsShareService? _shareService;
     private readonly Func<bool>? _getZoomOnHover;
@@ -264,6 +279,7 @@ public partial class LinePanel : Window
         WindowsShareService? shareService = null,
         Func<bool>? getZoomOnHover = null,
         Action? onRequestOpenCleanup = null,
+        Action? onRequestOpenSettings = null,
         Action<string>? onMarkupSaved = null)
     {
         InitializeComponent();
@@ -273,6 +289,7 @@ public partial class LinePanel : Window
         _onVisibilityChanged = onVisibilityChanged;
         _onRequestChangeShortcut = onRequestChangeShortcut;
         _onRequestOpenCleanup = onRequestOpenCleanup;
+        _onRequestOpenSettings = onRequestOpenSettings;
         _onMarkupSaved = onMarkupSaved;
         _heldManager = heldManager;
         _shareService = shareService;
@@ -1570,7 +1587,8 @@ public partial class LinePanel : Window
                     _onRequestOpenCleanup();
                 }
                 : null,
-            openQuickLook: ToggleQuickLook);
+            openQuickLook: ToggleQuickLook,
+            openSettings: _onRequestOpenSettings);
 
         if (handled)
         {

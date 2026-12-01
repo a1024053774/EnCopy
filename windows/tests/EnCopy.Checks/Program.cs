@@ -47,6 +47,7 @@ public static class Program
             ("ClipboardAndBurstPersistence", TestClipboardAndBurstPersistence),
             ("Fts5TrigramAndShortWordSearch", TestFts5TrigramAndShortWordSearch),
             ("KeyboardAndImeRouting", TestKeyboardAndImeRouting),
+            ("ReopenSettingsAndCloseKeys", TestReopenSettingsAndCloseKeys),
             ("PasteKeyAndUipiFallback", TestPasteKeyAndUipiFallback),
             ("ScreenPlacementMultiMonitorDpi", TestScreenPlacementMultiMonitorDpi),
             ("HotKeyConflictNotice", TestHotKeyConflictNotice),
@@ -418,6 +419,63 @@ public static class Program
             "Basket Left also yields while caret is inside query");
         Check(line.BasketPicked?.FilePath == beforeBasketGroupPick, "Basket group pick unchanged while caret moves inside query");
         line.CloseBasket();
+    }
+
+    private static void TestReopenSettingsAndCloseKeys()
+    {
+        using var history = new History();
+        var line = new Line(history);
+        int dismissed = 0;
+        int settingsOpened = 0;
+
+        Check(LineKeyRouter.HandleKeyDown(Key.W, ModifierKeys.Control, false, "", false, line,
+            _ => { }, () => { }, () => dismissed++, () => { }, openSettings: () => settingsOpened++),
+            "Ctrl+W must be handled while the line is open");
+        Check(dismissed == 1 && settingsOpened == 0,
+            $"Ctrl+W tucks the line without opening settings (dismissed={dismissed}, settings={settingsOpened})");
+        Check(LineKeyRouter.HandleKeyDown(Key.OemComma, ModifierKeys.Control, false, "", false, line,
+            _ => { }, () => { }, () => dismissed++, () => { }, openSettings: () => settingsOpened++),
+            "Ctrl+, must be handled while the line is open");
+        Check(dismissed == 2 && settingsOpened == 1,
+            $"Ctrl+, tucks the line and opens settings (dismissed={dismissed}, settings={settingsOpened})");
+        Check(!LineKeyRouter.HandleKeyDown(Key.W, ModifierKeys.Control | ModifierKeys.Shift, false, "", false, line,
+            _ => { }, () => { }, () => dismissed++, () => { }, openSettings: () => settingsOpened++),
+            "Ctrl+Shift+W is not the close shortcut");
+        Check(!LineKeyRouter.HandleKeyDown(Key.W, ModifierKeys.None, false, "", false, line,
+            _ => { }, () => { }, () => dismissed++, () => { }, openSettings: () => settingsOpened++),
+            "Plain W stays with the search box");
+
+        var titled = new Window { WindowStyle = WindowStyle.SingleBorderWindow };
+        var borderless = new Window { WindowStyle = WindowStyle.None };
+        Check(WindowCloseShortcut.ShouldClose(titled, Key.W, ModifierKeys.Control),
+            "Ctrl+W closes an EnCopy window with a title bar");
+        Check(!WindowCloseShortcut.ShouldClose(titled, Key.W, ModifierKeys.Control | ModifierKeys.Shift),
+            "Ctrl+Shift+W does not close titled windows");
+        Check(!WindowCloseShortcut.ShouldClose(titled, Key.W, ModifierKeys.None),
+            "Plain W does not close titled windows");
+        Check(!WindowCloseShortcut.ShouldClose(borderless, Key.W, ModifierKeys.Control),
+            "Ctrl+W must not close borderless panels");
+        bool titledClosed = false;
+        titled.Closed += (_, _) => titledClosed = true;
+        Check(WindowCloseShortcut.TryClose(titled, Key.W, ModifierKeys.Control) && titledClosed,
+            "The close path used by titled EnCopy windows actually closes the window");
+        Check(!WindowCloseShortcut.TryClose(borderless, Key.W, ModifierKeys.Control),
+            "The close path refuses a borderless panel even if attached by mistake");
+
+        string suffix = Guid.NewGuid().ToString("N");
+        using var reopened = new ManualResetEventSlim();
+        using var first = new SingleInstanceReopen(
+            $"Local\encopy-check-{suffix}",
+            $"Local\encopy-check-{suffix}.reopen",
+            () => reopened.Set());
+        Check(first.IsPrimary, "First test instance owns its mutex");
+        using var second = new SingleInstanceReopen(
+            $"Local\encopy-check-{suffix}",
+            $"Local\encopy-check-{suffix}.reopen",
+            () => { });
+        Check(!second.IsPrimary, "Second test instance does not own the mutex");
+        Check(second.SignalExisting(), "Second instance can signal the running instance");
+        Check(reopened.Wait(TimeSpan.FromSeconds(2)), "Running instance receives the reopen/settings signal");
     }
 
     private static void TestBasketSearchIncludesLineItems()

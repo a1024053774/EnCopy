@@ -19,6 +19,7 @@ public sealed class WhatsNewWindow : Window
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        WindowCloseShortcut.Attach(this);
         Background = ThemePalette.Brush(ThemePalette.SettingsBackdropColor(currentTheme));
 
         var ink = ThemePalette.Brush(ThemePalette.CardInk(currentTheme, PaperKind.Receipt));
