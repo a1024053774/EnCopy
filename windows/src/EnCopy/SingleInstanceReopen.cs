@@ -44,7 +44,6 @@ public sealed class SingleInstanceReopen : IDisposable
     public void Dispose()
     {
         _stopping = true;
-        try { _reopenEvent.Set(); } catch (ObjectDisposedException) { }
         if (_listenerThread is not null && !_listenerThread.Join(500))
         {
             // 后台线程最长再过一个 200ms 等待周期就会退出；退出路径不阻塞关机。
