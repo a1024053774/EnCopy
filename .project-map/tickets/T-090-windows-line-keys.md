@@ -39,6 +39,8 @@ supersedes:
 - `AppSettings` 持久化每个动作的键；设置「晾衣绳」页新增「绳子放下时的快捷键」区，十个动作默认写「无」。录键窗口在窗口内红字说明拒绝原因；Delete/Backspace 清除，Esc 取消。改呼出绳子的键时也会拒绝已经分给动作的键。
 - `LinePanel.PerformLineAction` 成为单卡右键菜单与快捷键共用路径；菜单项用 `InputGestureText` 标出已设快捷键。多卡菜单仍沿用原批量逻辑。
 - 篮子项先做动作时通过 `Line.ReclaimForAction` 回绳头；「取下」「移到回收站」用不腾位路径，不挤掉绳上别的纸。动作不适用时先返回，不召回篮子项。
+- 审查后补修一：篮子动作的召回和执行合成一笔事务，失败或异常会恢复绳子成员、顺序与滚动位置；动作录键窗口打开时暂停全局召唤键，关闭后恢复（PR #156）。
+- 审查后补修二：键盘路径先用 `PeekActiveBasketNote` 无副作用地判断动作是否适用，确认可用后才 `ResolveActiveBasketNote` 实体化展开子文件的单文件清单；不适用的动作不改 history、不在 `Files/` 里新增清单，也不动绳子。
 
 检查证据：
 
@@ -46,6 +48,8 @@ supersedes:
 - 契约转绿：`evidence/T-090-focused-final.txt` 末尾 `[PASS] LineActionShortcutsAndExecution`。
 - 自查补出的反例也有红灯：`evidence/T-090-summon-red.txt`（呼出键冲突判断把“别的动作已有不同键”误报成冲突），修复后同一契约转绿。
 - 全套检查：`evidence/T-090-full-check-final.txt` 与合并 T-089 exact-once 修复后的 `evidence/T-090-full-check-merged.txt` 末尾都是 `[check] PASS`。检查仍强制全局热键只有 HotKey.cs 一处注册。
+- 审查补修一红灯：`evidence/T-090-rollback-red.txt`；修复后全套：`evidence/T-090-fix-check.txt` 末尾 `[check] PASS`。
+- 审查补修二红灯：`evidence/T-090-unavailable-keyboard-red.txt`（旧顺序下不可用 `Ctrl+U` 把 history 从 6 改成 7）；同一聚焦契约修复后转绿：`evidence/T-090-unavailable-keyboard-green.txt`；全套：`evidence/T-090-side-effects-full-check.txt` 末尾 `[check] PASS`。
 
 真机走查（证据在 `evidence/T-090/`）：
 
