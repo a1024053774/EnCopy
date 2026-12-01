@@ -48,6 +48,7 @@ public static class Program
             ("Fts5TrigramAndShortWordSearch", TestFts5TrigramAndShortWordSearch),
             ("KeyboardAndImeRouting", TestKeyboardAndImeRouting),
             ("ReopenSettingsAndCloseKeys", TestReopenSettingsAndCloseKeys),
+            ("LineActionShortcutsAndExecution", TestLineActionShortcutsAndExecution),
             ("PasteKeyAndUipiFallback", TestPasteKeyAndUipiFallback),
             ("ScreenPlacementMultiMonitorDpi", TestScreenPlacementMultiMonitorDpi),
             ("HotKeyConflictNotice", TestHotKeyConflictNotice),
@@ -476,6 +477,174 @@ public static class Program
         Check(!second.IsPrimary, "Second test instance does not own the mutex");
         Check(second.SignalExisting(), "Second instance can signal the running instance");
         Check(reopened.Wait(TimeSpan.FromSeconds(2)), "Running instance receives the reopen/settings signal");
+    }
+
+    private static void TestLineActionShortcutsAndExecution()
+    {
+        Localization.SetLanguageOverride("zh-Hans");
+        var settings = new AppSettings();
+        Check(LineActionCatalog.All.All(a => settings.GetLineActionShortcut(a) is null),
+            "All ten line actions must default to no key");
+
+        Shortcut Parse(Key key, ModifierKeys mods)
+        {
+            var parsed = Shortcut.TryFromKeyInput(key, Key.None, mods, out var sc);
+            Check(parsed == ShortcutInputResult.Valid, $"fixture shortcut {mods}+{key} must parse");
+            return sc;
+        }
+
+        var ctrlH = Parse(Key.H, ModifierKeys.Control);
+        var ctrlP = Parse(Key.P, ModifierKeys.Control);
+        Check(LineActionKeys.ConflictForAction(LineAction.Copy, ctrlP, Shortcut.Standard, settings) is not null,
+            "Ctrl+P is reserved for pinning and must be rejected with a reason");
+        foreach (var key in new[] { Key.Left, Key.Right, Key.Up, Key.Down, Key.Enter, Key.Tab, Key.Back, Key.Delete, Key.Escape })
+        {
+            int vk = KeyInterop.VirtualKeyFromKey(key);
+            var bare = new Shortcut(0, (uint)vk, key.ToString());
+            var withCtrl = new Shortcut(Shortcut.ModControl, (uint)vk, "Ctrl+" + key);
+            Check(LineActionKeys.ConflictForAction(LineAction.Copy, bare, Shortcut.Standard, settings) is not null,
+                $"{key} without modifiers must stay with the line/search field");
+            Check(LineActionKeys.ConflictForAction(LineAction.Copy, withCtrl, Shortcut.Standard, settings) is not null,
+                $"Ctrl+{key} must stay with the line/search field");
+        }
+        foreach (var (key, mods) in new[]
+        {
+            (Key.Y, ModifierKeys.Control), (Key.Down, ModifierKeys.Control), (Key.Back, ModifierKeys.Control),
+            (Key.Z, ModifierKeys.Control), (Key.C, ModifierKeys.Control), (Key.Back, ModifierKeys.Control | ModifierKeys.Shift),
+            (Key.W, ModifierKeys.Control), (Key.OemComma, ModifierKeys.Control), (Key.A, ModifierKeys.Control),
+            (Key.V, ModifierKeys.Control), (Key.X, ModifierKeys.Control), (Key.Z, ModifierKeys.Control | ModifierKeys.Shift)
+        })
+        {
+            var reserved = Parse(key, mods);
+            Check(LineActionKeys.ConflictForAction(LineAction.Copy, reserved, Shortcut.Standard, settings) is not null,
+                $"{mods}+{key} is already used while the line is down");
+        }
+        Check(LineActionKeys.ConflictForAction(LineAction.Copy, ctrlH, ctrlH, settings) is not null,
+            "The summon key cannot also be a line-action key");
+        Check(LineActionKeys.ConflictForAction(LineAction.Copy, ctrlH, Shortcut.Standard, settings) is null,
+            "Ctrl+H is a valid line-action key before assignment");
+        settings.SetLineActionShortcut(LineAction.Hold, ctrlH);
+        Check(LineActionKeys.ConflictForAction(LineAction.Copy, ctrlH, Shortcut.Standard, settings) is not null,
+            "A key already assigned to another action is rejected");
+        Check(LineActionKeys.ConflictForSummon(ctrlH, settings) is not null,
+            "The summon recorder rejects a key already assigned to a line action");
+        var ctrlJ = Parse(Key.J, ModifierKeys.Control);
+        var altK = Parse(Key.K, ModifierKeys.Alt);
+        settings.SetLineActionShortcut(LineAction.Copy, ctrlJ);
+        Check(LineActionKeys.ConflictForSummon(altK, settings) is null,
+            "An unrelated summon key stays valid when another action already has a different key");
+
+        Check(LineActionKeys.Match(Key.H, ModifierKeys.Control, settings) == LineAction.Hold,
+            "Exact configured key matches its action");
+        Check(LineActionKeys.Match(Key.H, ModifierKeys.Control | ModifierKeys.Shift, settings) is null,
+            "Extra Shift does not match the configured key");
+        Check(LineActionKeys.Match(Key.H, ModifierKeys.Control, new AppSettings()) is null,
+            "Unassigned keys do not match");
+
+        using var history = new History();
+        Directory.CreateDirectory(DataFolder.NotesFolder);
+        var now = DateTime.UtcNow;
+        string Record(string name, string text, int minutesAgo)
+        {
+            var path = Path.Combine(DataFolder.NotesFolder, name);
+            File.WriteAllText(path, text, new UTF8Encoding(false));
+            history.Record(path, text, now.AddMinutes(-minutesAgo), appName: "Notepad");
+            return path;
+        }
+        var basketHoldPath = Record("t090-basket-hold.txt", "篮子里的拿在手上", 40);
+        var basketTakePath = Record("t090-basket-take.txt", "篮子里的取下", 30);
+        Record("t090-rope-older.txt", "绳上较旧", 20);
+        Record("t090-rope-newer.txt", "绳上较新", 10);
+        Record("t090-rope-newest.txt", "绳头最新", 5);
+
+        var line = new Line(history);
+        line.SetVisibleCapacity(3);
+        Check(line.LineItems.Count == 3 && !line.LineItems.Any(n => string.Equals(n.FilePath, basketHoldPath, StringComparison.OrdinalIgnoreCase)),
+            $"Fixture has two rope cards and the action targets start in the basket (count={line.LineItems.Count}, paths={string.Join('|', line.LineItems.Select(n => Path.GetFileName(n.FilePath)))})");
+        line.OpenBasket();
+        var basketHold = line.BasketGroups.SelectMany(g => g.Rows).Select(r => r.Note)
+            .First(n => string.Equals(n.FilePath, basketHoldPath, StringComparison.OrdinalIgnoreCase));
+        var basketTake = line.BasketGroups.SelectMany(g => g.Rows).Select(r => r.Note)
+            .First(n => string.Equals(n.FilePath, basketTakePath, StringComparison.OrdinalIgnoreCase));
+
+        LineAction? routed = null;
+        bool routerHandled = LineKeyRouter.HandleKeyDown(Key.H, ModifierKeys.Control, false, "", false, line,
+            _ => { }, () => { }, () => { }, () => { },
+            matchLineAction: (key, mods) => LineActionKeys.Match(key, mods, settings),
+            performLineAction: a => routed = a);
+        Check(routerHandled && routed == LineAction.Hold, "Search box routes an assigned line-action key");
+        routed = null;
+        Check(!LineKeyRouter.HandleKeyDown(Key.H, ModifierKeys.Control | ModifierKeys.Shift, false, "", false, line,
+            _ => { }, () => { }, () => { }, () => { },
+            matchLineAction: (key, mods) => LineActionKeys.Match(key, mods, settings),
+            performLineAction: a => routed = a) && routed is null,
+            "Router does not match the key with extra Shift");
+        Check(!LineKeyRouter.HandleKeyDown(Key.H, ModifierKeys.Control, true, "", false, line,
+            _ => { }, () => { }, () => { }, () => { },
+            matchLineAction: (key, mods) => LineActionKeys.Match(key, mods, settings),
+            performLineAction: a => routed = a),
+            "IME composition keeps line-action keys");
+
+        using var heldMgr = new HeldWindowManager();
+        var panel = new LinePanel(
+            line,
+            onPasteNotes: (_, _, _) => true,
+            onCopyNotes: _ => true,
+            onVisibilityChanged: () => { },
+            onRequestChangeShortcut: () => { },
+            heldManager: heldMgr);
+        try
+        {
+            var beforeInvalid = line.LineItems.Select(n => n.FilePath).ToArray();
+            Check(!panel.PerformLineAction(LineAction.OpenLink, basketHold, showHeldWindow: false),
+                "Open Link is not offered on plain text");
+            Check(line.LineItems.Select(n => n.FilePath).SequenceEqual(beforeInvalid),
+                "An unavailable action leaves the basket card where it is");
+
+            Check(panel.PerformLineAction(LineAction.Hold, basketHold, showHeldWindow: false),
+                "Hold is performed through the shared line-action path");
+            Check(heldMgr.HeldPaths.Contains(Path.GetFullPath(basketHoldPath)),
+                "Basket Hold target is now held");
+            Check(string.Equals(line.LineItems[0].FilePath, basketHoldPath, StringComparison.OrdinalIgnoreCase),
+                "Basket Hold target first returns to the rope head");
+            Check(line.LineItems.Count == 3,
+                "Hold makes room like other uses of a basket card");
+
+            var beforeTake = line.LineItems.Select(n => n.FilePath).ToArray();
+            Check(panel.PerformLineAction(LineAction.TakeDown, basketTake, showHeldWindow: false),
+                "Take down is performed on a basket card");
+            Check(line.LineItems.Select(n => n.FilePath).SequenceEqual(beforeTake),
+                "Taking down a basket card does not displace another rope card");
+        }
+        finally
+        {
+            panel.Close();
+        }
+
+        var callbacks = new SettingsCallbacks(
+            SaveAndApplySettings: () => { },
+            ChangeShortcut: after => after(),
+            OpenCleanup: () => { },
+            OpenScreenshotsFolder: () => { },
+            OpenDataFolder: () => { },
+            ChangeLineKey: (_, after) => after());
+        var settingsWin = new SettingsWindow(new AppSettings(), line, callbacks);
+        try
+        {
+            settingsWin.SelectTab(4);
+            settingsWin.RenderOffscreen(610, 640);
+            foreach (var action in LineActionCatalog.All)
+            {
+                Check(VisualContainsText(settingsWin, LineActionCatalog.Title(action)),
+                    $"The line tab lists {action}");
+            }
+            Check(CountVisualText(settingsWin, Localization.L("None")) >= 10,
+                "All ten line-action keys show None by default");
+        }
+        finally
+        {
+            settingsWin.Close();
+        }
     }
 
     private static void TestBasketSearchIncludesLineItems()

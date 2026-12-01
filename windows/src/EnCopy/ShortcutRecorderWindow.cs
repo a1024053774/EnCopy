@@ -13,6 +13,7 @@ public sealed class ShortcutRecorderWindow : Window
 {
     private readonly Func<Shortcut?, bool> _tryApplyOnly;
     private readonly Action<Shortcut?> _commitShortcut;
+    private readonly Func<Shortcut, string?>? _conflictFor;
     private readonly Shortcut? _originalShortcut;
     private readonly TextBlock _feedbackLabel;
     private bool _finished;
@@ -20,11 +21,13 @@ public sealed class ShortcutRecorderWindow : Window
     public ShortcutRecorderWindow(
         Shortcut? currentShortcut,
         Func<Shortcut?, bool> tryApplyOnly,
-        Action<Shortcut?> commitShortcut)
+        Action<Shortcut?> commitShortcut,
+        Func<Shortcut, string?>? conflictFor = null)
     {
         _originalShortcut = currentShortcut;
         _tryApplyOnly = tryApplyOnly;
         _commitShortcut = commitShortcut;
+        _conflictFor = conflictFor;
 
         bool dark = ThemePalette.IsDarkMode();
         var panelBg = ThemePalette.Brush(dark ? Color.FromRgb(0x22, 0x22, 0x26) : Color.FromRgb(0xFA, 0xF7, 0xF0));
@@ -127,7 +130,11 @@ public sealed class ShortcutRecorderWindow : Window
                 return;
 
             case ShortcutInputResult.Valid:
-                if (_tryApplyOnly(nextShortcut))
+                if (_conflictFor?.Invoke(nextShortcut) is { } conflict)
+                {
+                    ShowFeedback(conflict);
+                }
+                else if (_tryApplyOnly(nextShortcut))
                 {
                     _finished = true;
                     _commitShortcut(nextShortcut);

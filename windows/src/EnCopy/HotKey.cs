@@ -87,6 +87,9 @@ public readonly record struct Shortcut(uint Modifiers, uint VirtualKey, string D
         return ShortcutInputResult.Valid;
     }
 
+    public bool SameKey(Shortcut other) =>
+        Modifiers == other.Modifiers && VirtualKey == other.VirtualKey;
+
     public static string FormatDisplay(ModifierKeys modifiers, Key key)
     {
         var parts = new List<string>(5);

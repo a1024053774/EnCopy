@@ -15,7 +15,8 @@ public sealed record SettingsCallbacks(
     Action<Action> ChangeShortcut,
     Action OpenCleanup,
     Action OpenScreenshotsFolder,
-    Action OpenDataFolder);
+    Action OpenDataFolder,
+    Action<LineAction, Action>? ChangeLineKey = null);
 
 /// <summary>
 /// 跟主题走的六页纸签设置窗口（T-051 / T-061 / T-078）：
@@ -591,6 +592,28 @@ public sealed class SettingsWindow : Window
         var bringSheet = CleanupWindow.WrapThemedSheet(Localization.L("Bring the line down"), bringRows, theme, ink, font);
         bringSheet.Margin = new Thickness(0, 14, 0, 0);
         host.Children.Add(bringSheet);
+
+        var keyRows = new StackPanel();
+        foreach (var action in LineActionCatalog.All)
+        {
+            var keyButton = new Button
+            {
+                Content = Localization.L("Change Shortcut…"),
+                Padding = new Thickness(10, 4, 10, 4),
+                IsEnabled = _callbacks.ChangeLineKey is not null
+            };
+            var capturedAction = action;
+            keyButton.Click += (_, _) => _callbacks.ChangeLineKey?.Invoke(capturedAction, Rebuild);
+            keyRows.Children.Add(BuildSettingRow(
+                LineActionCatalog.Title(action),
+                _settings.GetLineActionShortcut(action)?.Display ?? Localization.L("None"),
+                keyButton,
+                ink, soft, font,
+                isLast: action == LineActionCatalog.All[^1]));
+        }
+        var keySheet = CleanupWindow.WrapThemedSheet(Localization.L("Keys while the line is down"), keyRows, theme, ink, font);
+        keySheet.Margin = new Thickness(0, 14, 0, 0);
+        host.Children.Add(keySheet);
 
         var keepRows = new StackPanel();
         var keepCombo = new ComboBox { Width = 148 };
