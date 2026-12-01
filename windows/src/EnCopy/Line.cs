@@ -1228,6 +1228,23 @@ public sealed class Line : INotifyPropertyChanged
         }
     }
 
+    /// <summary>
+    /// 无副作用地查看当前篮子动作目标：展开的子文件只临时解析，
+    /// 不创建或登记单文件 manifest。动作确认可用后才走 ResolveActiveBasketNote。
+    /// </summary>
+    public Note? PeekActiveBasketNote()
+    {
+        if (BasketPicked is null || BasketPicked.IsMovedAway) return null;
+        if (_basketSubPickedFile is { } subFile &&
+            _basketExpandedPath is not null &&
+            string.Equals(Path.GetFullPath(BasketPicked.FilePath), Path.GetFullPath(_basketExpandedPath), StringComparison.OrdinalIgnoreCase) &&
+            (File.Exists(subFile) || Directory.Exists(subFile)))
+        {
+            return Note.Load(subFile, subFile, DateTime.Now, pinned: false, appName: BasketPicked.AppName);
+        }
+        return BasketPicked;
+    }
+
     public Note? ResolveActiveBasketNote()
     {
         if (BasketPicked is null || BasketPicked.IsMovedAway)

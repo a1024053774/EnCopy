@@ -560,10 +560,14 @@ public static class Program
             "The summon recorder rejects a key already assigned to a line action");
         var ctrlJ = Parse(Key.J, ModifierKeys.Control);
         var altK = Parse(Key.K, ModifierKeys.Alt);
+        var ctrlU = Parse(Key.U, ModifierKeys.Control);
         settings.SetLineActionShortcut(LineAction.Copy, ctrlJ);
+        settings.SetLineActionShortcut(LineAction.OpenLink, ctrlU);
         Check(LineActionKeys.ConflictForSummon(altK, settings) is null,
             "An unrelated summon key stays valid when another action already has a different key");
 
+        Check(LineActionKeys.Match(Key.U, ModifierKeys.Control, settings) == LineAction.OpenLink,
+            "Ctrl+U is assigned to Open Link for the unavailable-action keyboard contract");
         Check(LineActionKeys.Match(Key.H, ModifierKeys.Control, settings) == LineAction.Hold,
             "Exact configured key matches its action");
         Check(LineActionKeys.Match(Key.H, ModifierKeys.Control | ModifierKeys.Shift, settings) is null,
@@ -586,6 +590,14 @@ public static class Program
         Record("t090-rope-older.txt", "绳上较旧", 20);
         Record("t090-rope-newer.txt", "绳上较新", 10);
         Record("t090-rope-newest.txt", "绳头最新", 5);
+
+        var stackFileA = Path.Combine(DataFolder.Root, "t090-stack-alpha.txt");
+        var stackFileB = Path.Combine(DataFolder.Root, "t090-stack-beta.txt");
+        File.WriteAllText(stackFileA, "叠件第一张，只是普通文字", new UTF8Encoding(false));
+        File.WriteAllText(stackFileB, "叠件第二张，只是普通文字", new UTF8Encoding(false));
+        var stackManifest = FileList.Make([stackFileA, stackFileB]);
+        Check(stackManifest is not null, "Two-file basket manifest fixture is created");
+        history.RecordFileList(stackManifest!, appName: "Explorer", usedAt: now.AddMinutes(-50));
 
         var line = new Line(history);
         line.SetVisibleCapacity(3);
@@ -625,6 +637,33 @@ public static class Program
             heldManager: heldMgr);
         try
         {
+            var stackRow = line.BasketGroups.SelectMany(g => g.Rows)
+                .First(r => string.Equals(r.Note.FilePath, stackManifest, StringComparison.OrdinalIgnoreCase)).Note;
+            line.SelectBasketRow(stackRow);
+            bool expanded = LineKeyRouter.HandleKeyDown(Key.Down, ModifierKeys.Control, false, "", false, line,
+                _ => { }, () => { }, () => { }, () => { });
+            Check(expanded && string.Equals(line.BasketExpandedPath, stackManifest, StringComparison.OrdinalIgnoreCase),
+                "Ctrl+Down expands the two-file basket manifest");
+            line.VerticalArrow(1);
+            Check(string.Equals(line.BasketSubPickedFile, Path.GetFullPath(stackFileA), StringComparison.OrdinalIgnoreCase),
+                $"The first file inside the expanded manifest is selected, got '{line.BasketSubPickedFile}'");
+
+            long historyBeforeUnavailableKeyboardAction = history.Count;
+            int manifestsBeforeUnavailableKeyboardAction = Directory.GetFiles(DataFolder.FilesFolder)
+                .Count(path => FileList.IsManifestPath(path));
+            var ropeBeforeUnavailableKeyboardAction = line.LineItems.Select(n => n.FilePath).ToArray();
+            bool routedUnavailable = LineKeyRouter.HandleKeyDown(Key.U, ModifierKeys.Control, false, "", false, line,
+                _ => { }, () => { }, () => { }, () => { },
+                matchLineAction: (key, mods) => LineActionKeys.Match(key, mods, settings),
+                performLineAction: panel.PerformKeyboardLineAction);
+            Check(routedUnavailable, "Ctrl+U routes to the Open Link keyboard action");
+            Check(history.Count == historyBeforeUnavailableKeyboardAction,
+                $"An unavailable keyboard action must not record a single-file manifest (history {historyBeforeUnavailableKeyboardAction}->{history.Count})");
+            Check(Directory.GetFiles(DataFolder.FilesFolder).Count(path => FileList.IsManifestPath(path)) == manifestsBeforeUnavailableKeyboardAction,
+                "An unavailable keyboard action must not create a single-file .files manifest");
+            Check(line.LineItems.Select(n => n.FilePath).SequenceEqual(ropeBeforeUnavailableKeyboardAction),
+                "An unavailable keyboard action leaves the rope unchanged");
+
             var beforeInvalid = line.LineItems.Select(n => n.FilePath).ToArray();
             Check(!panel.PerformLineAction(LineAction.OpenLink, basketHold, showHeldWindow: false),
                 "Open Link is not offered on plain text");

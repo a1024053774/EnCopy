@@ -1066,11 +1066,16 @@ public partial class LinePanel : Window
         }
     }
 
-    private void PerformKeyboardLineAction(LineAction action)
+    internal void PerformKeyboardLineAction(LineAction action)
     {
         var target = _line.BasketOpen
-            ? _line.ResolveActiveBasketNote()
+            ? _line.PeekActiveBasketNote()
             : _line.GetSelectedNotesInLineOrder().FirstOrDefault();
+        if (target is null || !OffersLineAction(action, target)) return;
+        if (_line.BasketOpen)
+        {
+            target = _line.ResolveActiveBasketNote();
+        }
         if (target is not null)
         {
             PerformLineAction(action, target);
