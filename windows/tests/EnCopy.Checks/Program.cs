@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -3938,7 +3939,28 @@ public static class Program
         var stderr = proc.StandardError.ReadToEnd();
         proc.WaitForExit();
         Check(proc.ExitCode == 0, $"install.ps1 exited with {proc.ExitCode}: {stderr}\n{stdout}");
-        Check(File.Exists(Path.Combine(targetDir, "EnCopy.exe")), "Daily EnCopy.exe installed into isolated target dir");
+        var installedExe = Path.Combine(targetDir, "EnCopy.exe");
+        Check(File.Exists(installedExe), "Daily EnCopy.exe installed into isolated target dir");
+        var certJsonPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "EnCopySigning", "certificate.json");
+        using var certJson = JsonDocument.Parse(File.ReadAllText(certJsonPath));
+        var expectedThumbprint = certJson.RootElement.GetProperty("Thumbprint").GetString();
+        var sigPsi = new ProcessStartInfo
+        {
+            FileName = "powershell",
+            Arguments = $"-NoProfile -Command \"(Get-AuthenticodeSignature -FilePath '{installedExe}').SignerCertificate.Thumbprint\"",
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        using var sigProc = Process.Start(sigPsi) ?? throw new InvalidOperationException("Failed to inspect installed exe signature");
+        var actualThumbprint = sigProc.StandardOutput.ReadToEnd().Trim();
+        sigProc.WaitForExit();
+        Check(sigProc.ExitCode == 0 && string.Equals(actualThumbprint, expectedThumbprint, StringComparison.OrdinalIgnoreCase),
+            $"Installed daily exe is signed by the fixed local update certificate (expected {expectedThumbprint}, got {actualThumbprint})");
+        Check(stdout.Contains("Verified installed signer", StringComparison.Ordinal),
+            "install.ps1 verifies the copied exe signer before reporting success");
         Check(!Directory.Exists(Path.Combine(repoRoot, "windows", "build", "EnCopy")),
             "install.ps1 cleans temporary windows/build/EnCopy after copying");
     }
