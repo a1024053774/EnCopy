@@ -324,10 +324,24 @@ enum WhatsNew {
         let points: [String]
         /// A theme to show in the picture and offer to put on.
         let theme: Theme?
+        /// A page to offer, opened in the browser: the button's title and where it goes.
+        var link: Link? = nil
     }
 
+    struct Link: Equatable {
+        let title: String
+        let url: URL
+    }
+
+    /// Where EnCopy for Windows is downloaded (its first release, a GitHub prerelease).
+    static let windowsRelease = URL(string: "https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows")!
+
     static var entries: [String: Entry] {
-        ["0.4.5": Entry(points: [L("Swipe sideways on a full line and the basket's items hang on past its end; the papers bunched at each end show there is more."),
+        ["0.4.6": Entry(points: [L("EnCopy is on Windows now: the same line, Alt+C instead of ⌥C. What each computer copies stays on that computer; nothing is synced."),
+                                 L("Two copies made close together are both kept now. Before, the first of two copies within half a second could be missed.")],
+                        theme: nil,
+                        link: Link(title: L("Get EnCopy for Windows"), url: windowsRelease)),
+         "0.4.5": Entry(points: [L("Swipe sideways on a full line and the basket's items hang on past its end; the papers bunched at each end show there is more."),
                                  L("With the basket list open, typing finds what hangs on the line too, at the top under On the line."),
                                  L("Give what a card's menu does — Hold, Markup, Show in Finder and more — keys of your own in Settings → The line. None has one until you set it."),
                                  L("Menu bar icon hidden? Open EnCopy again and Settings opens. ⌘W closes EnCopy's windows and tucks the line away.")],

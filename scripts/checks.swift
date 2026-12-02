@@ -460,6 +460,23 @@ struct CheckFailed: Error { let message: String }
         try checkUpdater()
         try checkWhatsNew()
         try checkFastCopies()
+        try checkWhatsNewWindows()
+    }
+
+    /// 0.4.6 tells Mac users about EnCopy for Windows once, after the update,
+    /// with a button to its download page; older entries offer no page.
+    func checkWhatsNewWindows() throws {
+        let name = "local.encopy.checks.whatsnew-windows"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        defer { d.removePersistentDomain(forName: name) }
+        d.set("0.4.5", forKey: WhatsNew.seenKey)
+        let news = WhatsNew.onLaunch(current: "0.4.6", defaults: d)
+        try check(news?.link?.url.absoluteString == "https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows"
+                  && news?.link?.title.isEmpty == false && news?.theme == nil && news?.points.count == 2,
+                  "Updating to 0.4.6 tells about Windows, with a button to the Windows release")
+        try check(WhatsNew.entries["0.4.5"]?.link == nil && WhatsNew.entries["0.4.4"]?.link == nil,
+                  "Earlier versions' news offers no page")
     }
 
     /// T-020: two copies 200 ms apart are both kept, as the clipboard really

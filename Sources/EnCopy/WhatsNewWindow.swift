@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 /// The small window that tells what a version brings, once, after an update
-/// (T-074): a picture when the version has a theme to show, a few lines, and
-/// a button to put that theme on.
+/// (T-074): a picture when the version has a theme to show, a few lines, a
+/// button to put that theme on, and one to open a page the version points to.
 @MainActor
 final class WhatsNewWindow {
     static let shared = WhatsNewWindow()
@@ -53,6 +53,9 @@ private struct WhatsNewView: View {
             .font(.system(size: 13))
             HStack {
                 Spacer()
+                if let link = entry.link {
+                    Button(link.title) { NSWorkspace.shared.open(link.url); close() }
+                }
                 Button(L("Got It"), action: close)
                     .keyboardShortcut(entry.theme == nil || entry.theme == current ? .defaultAction : .cancelAction)
                 if let theme = entry.theme, theme != current {
