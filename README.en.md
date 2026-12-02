@@ -141,7 +141,6 @@ MIT, see [LICENSE](LICENSE); the upstream copyright notice is kept as is. The no
 
 v1 is still in progress. Still open:
 
-- Two copies within half a second: only the second one is recorded for now; both should be ([T-020](.project-map/tickets/T-020-fast-copies.md)).
 - Right after granting Accessibility, the first ⏎ once took over a second, while every later one landed within 0.3 seconds; it needs measuring again, and a fix if it is slow ([T-022](.project-map/tickets/T-022-first-paste-after-authorizing.md)).
 
 Not planned for now: pasting with ⌘1 to ⌘9 and number stickers, pasting several picks in order, quick replies, iCloud sync, Excel import and export, importing history from iCopy, and interface languages other than Simplified Chinese and English.
