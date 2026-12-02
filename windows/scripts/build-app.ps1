@@ -24,7 +24,7 @@ if (Test-Path $outDir) {
 dotnet publish $appProj `
     -c $Configuration `
     -r win-x64 `
-    --self-contained false `
+    --self-contained true `
     -p:EnCopyEdition=$Edition `
     -o $outDir `
     --nologo
