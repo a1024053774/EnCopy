@@ -6,8 +6,8 @@ import Carbon
 ///
 /// Text and links are recorded out of the box; images are opt in, and one
 /// switch pauses everything. The pasteboard has no change notification,
-/// so its change count is checked twice a second; what was copied is only
-/// read once its types say what it is and nothing private comes with it.
+/// so its change count is checked ten times a second; what was copied is
+/// only read once its types say what it is and nothing private comes with it.
 @MainActor
 final class ClipboardWatcher {
     private let pasteboard: NSPasteboard
@@ -20,6 +20,11 @@ final class ClipboardWatcher {
     private let onAgain: (URL) -> Void
     private var timer: Timer?
     private var lastCount: Int
+    /// Checks that found the clipboard cleared but not yet written.
+    private var emptyChecks = 0
+    /// About a second of them: then the clipboard was emptied on purpose,
+    /// and reading it again every check would only cost.
+    private static let emptyChecksLimit = 10
 
     private static let enabledKey = "clipboardEnabled"
 
@@ -159,13 +164,19 @@ final class ClipboardWatcher {
         lastCount = pasteboard.changeCount
     }
 
+    /// How often the change count is read. Two copies further apart than
+    /// this are both seen; at half a second, the first of two quick copies
+    /// was lost (T-020). Reading the count is one cheap call.
+    static let pollInterval: TimeInterval = 0.1
+
     func start() {
         guard timer == nil else { return }
         // Whatever is on the clipboard already is old news.
         lastCount = pasteboard.changeCount
-        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: Self.pollInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.check() }
         }
+        timer.tolerance = Self.pollInterval / 5
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
@@ -182,6 +193,14 @@ final class ClipboardWatcher {
         let pb = pasteboard
         let count = pb.changeCount
         guard count != lastCount else { return }
+        // An app copies in two steps: it clears the clipboard, then writes.
+        // A check between the two finds it empty and waits for the writing
+        // instead of passing the copy over (T-020).
+        if pb.pasteboardItems?.isEmpty != false, emptyChecks < Self.emptyChecksLimit {
+            emptyChecks += 1
+            return
+        }
+        emptyChecks = 0
         lastCount = count
         let app = frontApp()
         let rule = Self.rule(for: app)
