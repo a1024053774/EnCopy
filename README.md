@@ -141,7 +141,6 @@ MIT，见 [LICENSE](LICENSE)，上游的版权声明原样保留。LICENSE 末�
 
 v1 还在做。还开着的：
 
-- 半秒内连着复制两次，现在只记得住后一次；要两次都记下（[T-020](.project-map/tickets/T-020-fast-copies.md)）。
 - 刚给「辅助功能」授权后，第一次按 ⏎ 曾经要等一秒多，之后每次都在 0.3 秒内；还要量一次，慢的话查原因（[T-022](.project-map/tickets/T-022-first-paste-after-authorizing.md)）。
 
 先不做的：⌘1 到 ⌘9 和号码贴纸、多选按顺序贴、快捷回复、iCloud 同步、Excel 导入导出、从 iCopy 导入历史，以及简体中文和英文以外的界面语言。

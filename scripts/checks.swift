@@ -459,6 +459,46 @@ struct CheckFailed: Error { let message: String }
         try checkRecopyAnyPicture()
         try checkUpdater()
         try checkWhatsNew()
+        try checkFastCopies()
+    }
+
+    /// T-020: two copies 200 ms apart are both kept, as the clipboard really
+    /// changes, with the watcher's own timer. A copy is clearing, then
+    /// writing; a check that falls between the two waits for the writing,
+    /// but a clipboard emptied on purpose is passed over within a second.
+    func checkFastCopies() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        let history = History(file: root.appendingPathComponent("fast.sqlite"))
+        var hung: [String] = []
+        let watcher = ClipboardWatcher(pasteboard: pasteboard, history: history, isSecureInput: { false }, frontApp: { "com.apple.finder" },
+                                       onNew: { hung.append((try? String(contentsOf: $0, encoding: .utf8)) ?? "") }, onAgain: { _ in })
+        func write(_ text: String) { pasteboard.clearContents(); pasteboard.setString(text, forType: .string) }
+        let run = UUID().uuidString.prefix(8)
+        var sent: [String] = []
+        watcher.start()
+        for pair in 0..<5 {
+            let first = "fast copy \(run) \(pair) first", second = "fast copy \(run) \(pair) second"
+            sent += [first, second]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { write(first) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { write(second) }
+            pump(0.6)
+        }
+        watcher.stop()
+        try check(hung == sent, "Two copies 200 ms apart are both kept, five times over (kept \(hung.count) of \(sent.count))")
+
+        hung = []
+        pasteboard.clearContents()
+        watcher.check()
+        pasteboard.setString("written after clearing \(run)", forType: .string)
+        watcher.check()
+        try check(hung == ["written after clearing \(run)"], "A check between clearing and writing still keeps the copy")
+
+        hung = []
+        pasteboard.clearContents()
+        for _ in 0..<12 { watcher.check() }
+        pasteboard.setString("written long after clearing \(run)", forType: .string)
+        watcher.check()
+        try check(hung.isEmpty, "A clipboard left empty is passed over, not read again and again")
     }
 
     /// T-053: what the updater accepts and refuses, without the network.
