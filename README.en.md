@@ -10,7 +10,7 @@ It is a modified version of Alejandro Buján's [Tendedero](https://github.com/al
 
 ## Download
 
-The latest version is [0.4.5](https://github.com/a1024053774/EnCopy/releases/latest). Download [EnCopy.dmg](https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg) and drag EnCopy into Applications. Requires macOS 14 or later; runs on Apple silicon and Intel.
+The latest version is [0.4.6](https://github.com/a1024053774/EnCopy/releases/latest). Download [EnCopy.dmg](https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg) and drag EnCopy into Applications. Requires macOS 14 or later; runs on Apple silicon and Intel.
 
 From 0.4.2 on, EnCopy updates itself from inside the app. Versions 0.4.1 and earlier (see the menu bar icon → About EnCopy) never tell you about updates: download the DMG once more and install it over the old one, and you won't need to again.
 
@@ -19,6 +19,12 @@ This version is not notarized by Apple, so macOS blocks it the first time you op
 ```bash
 xattr -dr com.apple.quarantine /Applications/EnCopy.app
 ```
+
+### Windows
+
+[EnCopy for Windows 0.4.5](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows) is the first Windows version, released as a pre-release and tested on Windows 11 (64-bit); it does what the Mac 0.4.5 does. Download `EnCopy-windows-x64.zip`, unzip it into a folder you can write to (for example `%LOCALAPPDATA%\Programs\EnCopy\`) and run `EnCopy.exe`; .NET is included. It is self-signed, so SmartScreen stops it the first time: click More info, then Run anyway. Later updates show at the top of the tray menu.
+
+The rest of this page describes the Mac: on Windows, ⌥C is Alt+C and ⌘ is Ctrl. EnCopy on each computer keeps its own history; nothing is synced.
 
  To paste directly with ⏎, turn on EnCopy in System Settings → Privacy & Security → Accessibility.
 

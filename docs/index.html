@@ -363,9 +363,9 @@ html[lang="en"] .hchar { --s: clamp(40px, 5.6vw, 78px); }
 .theme-grid figure { margin: 0; display: grid; gap: 8px; }
 .theme-grid img { display: block; width: 100%; height: auto; border-radius: 10px; background: #fff; box-shadow: 0 10px 24px -14px rgba(5, 10, 40, .6); }
 .theme-grid figcaption { font: 700 15px/1.2 var(--f-body); opacity: .9; }
-.later { display: grid; gap: 10px; padding-top: 26px; border-top: 2px dashed currentColor; max-width: 760px; }
-.later h3 { font: 900 22px/1.2 var(--f-han); }
-.later ul { padding-left: 1.1em; display: grid; gap: 6px; }
+.windows { display: grid; gap: 10px; padding-top: 26px; border-top: 2px dashed currentColor; max-width: 760px; }
+.windows h3 { font: 900 22px/1.2 var(--f-han); }
+.windows ul { padding-left: 1.1em; display: grid; gap: 6px; }
 
 /* Footer */
 footer { padding-block: 40px 52px; }
@@ -433,7 +433,7 @@ footer { padding-block: 40px 52px; }
         <svg class="moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 10.2A6 6 0 0 1 5.8 2.4a6 6 0 1 0 7.8 7.8Z" fill="currentColor"/></svg>
         <svg class="sunicon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3.2" fill="currentColor"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6 13 13M13 3l-1.4 1.4M4.4 11.6 3 13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
       </button>
-      <a class="pill" href="https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg"><span data-i18n="nav.dl">下载</span><span class="ver"> 0.4.5</span></a>
+      <a class="pill" href="https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg"><span data-i18n="nav.dl">下载</span><span class="ver"> 0.4.6</span></a>
     </div>
   </div>
 </header>
@@ -454,7 +454,7 @@ footer { padding-block: 40px 52px; }
     <div class="line-room" aria-hidden="true"></div>
     <div class="inner hero-grid">
       <div class="hero-left">
-        <p class="kicker" data-i18n="hero.kicker">Mac 上的剪贴板历史 · 0.4.5 · 这一页就是它</p>
+        <p class="kicker" data-i18n="hero.kicker">Mac 上的剪贴板历史 · 0.4.6 · 这一页就是它</p>
         <h1 id="hero-title" class="sr" data-i18n="hero.h1">复制过的，都挂在绳上</h1>
         <div aria-hidden="true">
           <div class="hang-row" data-hang data-hang-row="0">
@@ -487,7 +487,7 @@ footer { padding-block: 40px 52px; }
           <a class="btn" href="https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg"><span data-i18n="cta.dl">下载 EnCopy</span> <small>DMG · 3.9 MB</small></a>
           <a class="btn ghost" href="https://github.com/a1024053774/EnCopy" data-i18n="cta.src">GitHub 上的源码</a>
         </div>
-        <p class="fine"><span data-i18n="fine.os">macOS 14 及以上</span><span data-i18n="fine.chip">Apple 芯片和 Intel</span><span data-i18n="fine.lic">免费，MIT 许可</span></p>
+        <p class="fine"><span data-i18n="fine.os">macOS 14 及以上</span><span data-i18n="fine.chip">Apple 芯片和 Intel</span><span data-i18n="fine.lic">免费，MIT 许可</span><span data-i18n="fine.win">也有 <a href="#windows">Windows 版</a></span></p>
       </div>
       <div class="note" id="note" data-i18n-attr="aria-label:note.aria" aria-label="笔记窗口，⏎ 贴进这里">
         <div class="bar"><i></i><i></i><i></i><span data-i18n="note.bar">笔记 — 周会记录</span></div>
@@ -595,10 +595,12 @@ footer { padding-block: 40px 52px; }
       <li class="tag" style="--tilt:1.5deg"><i class="peg"></i><div class="swing"><div class="paper"><span class="n">2</span><p data-i18n="ins.2">第一次打开会被 macOS 拦下：这一版还没经过 Apple 公证。到「系统设置 → 隐私与安全性」，点「仍要打开」。</p></div></div></li>
       <li class="tag" style="--tilt:-1deg"><i class="peg"></i><div class="swing"><div class="paper"><span class="n">3</span><p data-i18n="ins.3">想按 ⏎ 直接贴，在「系统设置 → 隐私与安全性 → 辅助功能」里打开 EnCopy。不开也能用，⏎ 只复制，再按 ⌘V。</p></div></div></li>
     </ol>
-    <div class="later">
-      <h3 data-i18n="later.h">0.4.5 还没有的</h3>
+    <div class="windows" id="windows">
+      <h3 data-i18n="win.h">Windows 版</h3>
       <ul>
-        <li data-i18n="later.3">半秒内连着复制两次，只记得住后一次</li>
+        <li data-i18n="win.1">下载 <a href="https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows">EnCopy for Windows 0.4.5</a> 里的 EnCopy-windows-x64.zip（预发布，在 Windows 11 64 位上测过），解压到一个你有写权限的文件夹，双击 EnCopy.exe。包里自带 .NET。</li>
+        <li data-i18n="win.2">第一次运行会被 SmartScreen 拦下：这一版只有自签名证书。点「更多信息」，再点「仍要运行」。</li>
+        <li data-i18n="win.3">⌥C 换成 Alt+C，⌘ 换成 Ctrl，其余和 Mac 版一样。两台电脑各记各的，什么都不同步。</li>
       </ul>
     </div>
   </section>
@@ -637,7 +639,7 @@ footer { padding-block: 40px 52px; }
     "ui.lang": "中文", "ui.lang.aria": "切换到中文", "ui.theme": "Switch between light and dark",
     "line.aria": "EnCopy's line: what you copy on this page hangs here",
     "search.ph": "Search all history", "search.aria": "Search the text on the line and in the basket",
-    "hero.kicker": "Clipboard history for Mac · 0.4.5 · This page works like it",
+    "hero.kicker": "Clipboard history for Mac · 0.4.6 · This page works like it",
     "hero.h1": "Copy it, and it hangs on the line",
     "s1.a": "Select this and press", "s1.colon": ": ", "sample": "Design review with the team, tomorrow at 10", "s1.copy": "Copy",
     "s1.b": "Any text on this page works. Copy it and it hangs on the line at the top.",
@@ -645,7 +647,7 @@ footer { padding-block: 40px 52px; }
     "s3": "Press <kbd>⏎</kbd> to paste into Notes. That item goes back to the head of the line.",
     "cap.summon": "Bring down", "cap.left": "Pick the one to the left", "cap.right": "Pick the one to the right", "cap.paste": "Paste",
     "cta.dl": "Download EnCopy", "cta.src": "Source on GitHub",
-    "fine.os": "macOS 14 or later", "fine.chip": "Apple silicon and Intel", "fine.lic": "Free, MIT license",
+    "fine.os": "macOS 14 or later", "fine.chip": "Apple silicon and Intel", "fine.lic": "Free, MIT license", "fine.win": "Also on <a href=\"#windows\">Windows</a>",
     "note.aria": "Notes window, ⏎ pastes here", "note.bar": "Notes — Weekly sync", "note.title": "Weekly sync", "note.topic": "Topic: homepage redesign", "note.todo": "To do: ", "note.hint": "⏎ pastes here",
     "tk.1": "<b>⌘C</b> copy, it hangs", "tk.2": "<b>⌥C</b> bring it down", "tk.3": "<b>← →</b> pick one", "tk.4": "<b>⏎</b> paste it back", "tk.5": "Type to search",
     "ride.h": "One line, one basket",
@@ -684,8 +686,10 @@ footer { padding-block: 40px 52px; }
     "ins.1": "Download <a href=\"https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg\">EnCopy.dmg</a> and drag EnCopy into Applications. Requires macOS 14 or later. On 0.4.1 or earlier? Download it once more and install over it: from 0.4.2 on, EnCopy updates itself.",
     "ins.2": "The first time you open it, macOS blocks it, because this version isn't notarized by Apple yet. Go to System Settings → Privacy &amp; Security and click Open Anyway.",
     "ins.3": "To paste straight in with ⏎, turn on EnCopy in System Settings → Privacy &amp; Security → Accessibility. It works without it too: ⏎ only copies, then you press ⌘V.",
-    "later.h": "Not in 0.4.5 yet",
-    "later.3": "Two copies within half a second: only the second one is recorded",
+    "win.h": "On Windows",
+    "win.1": "Download EnCopy-windows-x64.zip from <a href=\"https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows\">EnCopy for Windows 0.4.5</a> (a pre-release, tested on Windows 11 64-bit), unzip it into a folder you can write to, and run EnCopy.exe. .NET is included.",
+    "win.2": "SmartScreen stops it the first time, because it is only self-signed: click More info, then Run anyway.",
+    "win.3": "⌥C is Alt+C and ⌘ is Ctrl; the rest works as on the Mac. Each computer keeps its own history; nothing is synced.",
     "foot.p": "EnCopy is a modified version of Alejandro Buján's <a href=\"https://github.com/alejandrobujan/tendedero\">Tendedero</a> (MIT license). It is an independent project, not affiliated with Tendedero or its author.",
     "foot.all": "All releases",
   };
