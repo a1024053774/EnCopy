@@ -70,7 +70,7 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 | Doc | Covers | Verified |
 | --- | --- | --- |
 | [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | afd2d63 |
-| [README.md](../README.md) | `scripts/**`, `Package.swift` | afd2d63 |
-| [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | afd2d63 |
-| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | afd2d63 |
+| [README.md](../README.md) | `scripts/**`, `Package.swift` | 4a3562d |
+| [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | 4a3562d |
+| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | 4a3562d |
 | [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | afd2d63 |
