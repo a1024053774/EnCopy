@@ -270,6 +270,7 @@ html[lang="en"] .hchar { --s: clamp(40px, 5.6vw, 78px); }
 .btn:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--sun-shadow); }
 .btn.ghost { background: transparent; color: inherit; box-shadow: inset 0 0 0 2px currentColor; }
 .fine { font: 500 12.5px/1.5 var(--f-mono); opacity: .8; }
+.fine span { display: inline-block; }
 .fine span + span::before { content: "/"; margin: 0 10px; opacity: .6; }
 
 /* The note you paste into */
@@ -484,10 +485,11 @@ footer { padding-block: 40px 52px; }
           <button type="button" class="cap" data-key="esc"><b>esc</b></button>
         </div>
         <div class="cta">
-          <a class="btn" href="https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg"><span data-i18n="cta.dl">下载 EnCopy</span> <small>DMG · 3.9 MB</small></a>
+          <a class="btn" href="https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg"><span data-i18n="cta.dl">下载 Mac 版</span> <small>DMG · 3.9 MB</small></a>
+          <a class="btn" href="https://github.com/a1024053774/EnCopy/releases/download/v0.4.5-windows/EnCopy-windows-x64.zip"><span data-i18n="cta.win">下载 Windows 版</span> <small>ZIP · 82 MB</small></a>
           <a class="btn ghost" href="https://github.com/a1024053774/EnCopy" data-i18n="cta.src">GitHub 上的源码</a>
         </div>
-        <p class="fine"><span data-i18n="fine.os">macOS 14 及以上</span><span data-i18n="fine.chip">Apple 芯片和 Intel</span><span data-i18n="fine.lic">免费，MIT 许可</span><span data-i18n="fine.win">也有 <a href="#windows">Windows 版</a></span></p>
+        <p class="fine"><span data-i18n="fine.os">macOS 14 及以上</span><span data-i18n="fine.chip">Apple 芯片和 Intel</span><span data-i18n="fine.win">Windows 版是预览（<a href="#windows">怎么装</a>）</span><span data-i18n="fine.lic">免费，MIT 许可</span></p>
       </div>
       <div class="note" id="note" data-i18n-attr="aria-label:note.aria" aria-label="笔记窗口，⏎ 贴进这里">
         <div class="bar"><i></i><i></i><i></i><span data-i18n="note.bar">笔记 — 周会记录</span></div>
@@ -646,8 +648,8 @@ footer { padding-block: 40px 52px; }
     "s2": "Press <kbd>⌥</kbd><kbd>C</kbd> to bring it down, <kbd>←</kbd><kbd>→</kbd> to pick one. Just type to search.",
     "s3": "Press <kbd>⏎</kbd> to paste into Notes. That item goes back to the head of the line.",
     "cap.summon": "Bring down", "cap.left": "Pick the one to the left", "cap.right": "Pick the one to the right", "cap.paste": "Paste",
-    "cta.dl": "Download EnCopy", "cta.src": "Source on GitHub",
-    "fine.os": "macOS 14 or later", "fine.chip": "Apple silicon and Intel", "fine.lic": "Free, MIT license", "fine.win": "Also on <a href=\"#windows\">Windows</a>",
+    "cta.dl": "Download for Mac", "cta.win": "Download for Windows", "cta.src": "Source on GitHub",
+    "fine.os": "macOS 14 or later", "fine.chip": "Apple silicon and Intel", "fine.lic": "Free, MIT license", "fine.win": "Windows is a preview (<a href=\"#windows\">how to install</a>)",
     "note.aria": "Notes window, ⏎ pastes here", "note.bar": "Notes — Weekly sync", "note.title": "Weekly sync", "note.topic": "Topic: homepage redesign", "note.todo": "To do: ", "note.hint": "⏎ pastes here",
     "tk.1": "<b>⌘C</b> copy, it hangs", "tk.2": "<b>⌥C</b> bring it down", "tk.3": "<b>← →</b> pick one", "tk.4": "<b>⏎</b> paste it back", "tk.5": "Type to search",
     "ride.h": "One line, one basket",
