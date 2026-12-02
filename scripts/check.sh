@@ -86,3 +86,9 @@ for _ in $(seq 1 30); do
     sleep 0.1
 done
 defaults delete local.encopy.checks >/dev/null 2>&1 || true
+# Checks with a suite of their own (the What's new checks) leave theirs too.
+for suite in "$HOME"/Library/Preferences/local.encopy.checks.*.plist; do
+    [ -e "$suite" ] || continue
+    defaults delete "$(basename "$suite" .plist)" >/dev/null 2>&1 || true
+    rm -f "$suite"
+done
