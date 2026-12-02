@@ -14,7 +14,7 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 - 改 bug 和测试用 `evidence-first-testing`；加兜底、兼容分支的改动在收尾时过一遍 `design-integrity-review`。
 - 词汇以 [CONTEXT.md](../CONTEXT.md) 为准。
 - Git 流程和清缓存的约定在 [AGENTS.md](../AGENTS.md)。
-- 最新发布 0.4.5（[发布页](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5)，2026-11-29）：绳子挂满后左右滑看篮子里的（[T-087](tickets/T-087-slide-on.md)）、篮子列表里搜得到绳上的（[T-084](tickets/T-084-search-line-from-list.md)）、绳子打开时自己设的快捷键（[T-085](tickets/T-085-line-keys.md)）、再打开一次弹设置和 ⌘W（[T-086](tickets/T-086-reopen-settings.md)）。0.4.4（2026-11-26）带来圣诞季主题和更新后的「新东西」小窗。0.4.2 是第一个带应用内更新的版本（[T-053](tickets/T-053-in-app-update.md)）。
+- 最新发布 0.4.6（[发布页](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.6)，2026-12-01）：连着很快复制两次都记下（[T-020](tickets/T-020-fast-copies.md)），更新后的「新东西」小窗告诉 Mac 用户 Windows 版上线，带「下载 Windows 版」按钮。Windows 版第一版是预发布 [v0.4.5-windows](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows)（2026-12-01，自带 .NET，功能对齐 Mac 0.4.5）。0.4.5（2026-11-29）带来绳子左右滑看篮子、篮子列表搜绳上、绳子打开时的快捷键、再打开一次弹设置。0.4.4（2026-11-26）带来圣诞季主题和「新东西」小窗。0.4.2 是第一个带应用内更新的版本（[T-053](tickets/T-053-in-app-update.md)）。
 - Windows 版边界：全部源码与脚本放在 `windows/`（脚本在 `windows/scripts/`），Mac 版 `Sources/`、`Package.swift`、`scripts/` 和 `docs/index.html` 一律不动；Windows 包 `EnCopy-windows-x64.zip` 绝不单独占 GitHub `releases/latest`，以免破坏 Mac 版对 `EnCopy.dmg` 的自动更新。
 - 上游每个文件怎么处理、在哪一步动：[改造清单](specs/tendedero-fork-map.md)（2026-11-22 记录）。
 
@@ -69,8 +69,8 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 
 | Doc | Covers | Verified |
 | --- | --- | --- |
-| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | cb7ff3b |
-| [README.md](../README.md) | `scripts/**`, `Package.swift` | cb7ff3b |
-| [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | c38d0fc |
-| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | cb7ff3b |
-| [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | 57a429e |
+| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | afd2d63 |
+| [README.md](../README.md) | `scripts/**`, `Package.swift` | afd2d63 |
+| [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | afd2d63 |
+| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | afd2d63 |
+| [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | afd2d63 |
