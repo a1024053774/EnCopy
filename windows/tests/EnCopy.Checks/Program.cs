@@ -3861,7 +3861,41 @@ public static class Program
         string scriptPath = Path.Combine(caseDir, "replace.ps1");
         WindowsUpdater.WriteReplacementScript(scriptPath, Path.Combine(caseDir, "staged"), Path.Combine(caseDir, "install"), 4321);
         string script = File.ReadAllText(scriptPath);
-        Check(script.Contains("Get-Process -Id 4321") && script.Contains("robocopy") && script.Contains("Start-Process"), "replacement script must wait, mirror, and relaunch");
+        Check(script.Contains("Get-Process -Id 4321") && script.Contains("robocopy") && script.Contains("/MIR") && script.Contains("Start-Process"),
+            "replacement script must wait, mirror the larger self-contained file set, and relaunch");
+
+        string mirrorSource = Path.Combine(caseDir, "mirror-source");
+        string mirrorTarget = Path.Combine(caseDir, "mirror-target");
+        Directory.CreateDirectory(mirrorSource);
+        Directory.CreateDirectory(mirrorTarget);
+        File.WriteAllText(Path.Combine(mirrorTarget, "EnCopy.exe"), "old-framework-dependent-apphost");
+        File.WriteAllText(Path.Combine(mirrorTarget, "obsolete-runtimeless-file.txt"), "old");
+        File.WriteAllText(Path.Combine(mirrorSource, "EnCopy.exe"), "new-self-contained-apphost");
+        File.WriteAllText(Path.Combine(mirrorSource, "hostfxr.dll"), "hostfxr");
+        File.WriteAllText(Path.Combine(mirrorSource, "coreclr.dll"), "coreclr");
+        var robocopyPsi = new ProcessStartInfo
+        {
+            FileName = "robocopy.exe",
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        robocopyPsi.ArgumentList.Add(mirrorSource);
+        robocopyPsi.ArgumentList.Add(mirrorTarget);
+        robocopyPsi.ArgumentList.Add("/MIR");
+        robocopyPsi.ArgumentList.Add("/NFL");
+        robocopyPsi.ArgumentList.Add("/NDL");
+        robocopyPsi.ArgumentList.Add("/NJH");
+        robocopyPsi.ArgumentList.Add("/NJS");
+        robocopyPsi.ArgumentList.Add("/NP");
+        using var robocopy = Process.Start(robocopyPsi) ?? throw new InvalidOperationException("robocopy did not start");
+        robocopy.WaitForExit(30000);
+        Check(robocopy.ExitCode < 8, $"mirror copy of a larger self-contained install must succeed (robocopy={robocopy.ExitCode})");
+        Check(File.ReadAllText(Path.Combine(mirrorTarget, "EnCopy.exe")) == "new-self-contained-apphost" &&
+              File.Exists(Path.Combine(mirrorTarget, "hostfxr.dll")) &&
+              File.Exists(Path.Combine(mirrorTarget, "coreclr.dll")) &&
+              !File.Exists(Path.Combine(mirrorTarget, "obsolete-runtimeless-file.txt")),
+            "mirror replacement both adds the runtime files and removes stale framework-dependent files");
 
         string? processPath = Environment.ProcessPath;
         Check(processPath is not null && File.Exists(processPath), "test process path missing");
@@ -3966,6 +4000,11 @@ public static class Program
             $"Installed daily exe is signed by the fixed local update certificate (expected {expectedThumbprint}, got {actualThumbprint})");
         Check(stdout.Contains("Verified installed signer", StringComparison.Ordinal),
             "install.ps1 verifies the copied exe signer before reporting success");
+        Check(File.Exists(Path.Combine(targetDir, "hostfxr.dll")) && File.Exists(Path.Combine(targetDir, "coreclr.dll")),
+            "installed daily copy carries the .NET runtime next to the app");
+        using var runtimeConfig = JsonDocument.Parse(File.ReadAllText(Path.Combine(targetDir, "EnCopy.runtimeconfig.json")));
+        Check(runtimeConfig.RootElement.GetProperty("runtimeOptions").TryGetProperty("includedFrameworks", out _),
+            "installed runtimeconfig must use includedFrameworks for the self-contained runtime");
         Check(!Directory.Exists(Path.Combine(repoRoot, "windows", "build", "EnCopy")),
             "install.ps1 cleans temporary windows/build/EnCopy after copying");
     }

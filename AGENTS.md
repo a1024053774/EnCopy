@@ -50,6 +50,8 @@ Windows 版全部源码、测试、构建产物和脚本放在 `windows/` 下，
 
 Windows 本地检查在临时目录与模拟剪贴板中离屏运行，不在屏幕弹窗闪烁，不读写 `%LOCALAPPDATA%\EnCopy` 和系统剪贴板；绕过 `windows/scripts/check.ps1` 直接跑检查程序会报错退出。构建和检查使用 `.NET 10 SDK`（`Microsoft.DotNet.SDK.10`）。
 
+Windows 的 `build-app.ps1` 用 self-contained 方式发布：开发版、日常版和发布包都自带 .NET 桌面运行时，用户不用另装 .NET。`install.ps1` 装日常版时会用 `make-signing-identity.ps1` 建的本机固定自签名证书给 `EnCopy.exe` 做 Authenticode 签名，复制后核对安装目录里的签名者仍是那张证书。
+
 ## Git
 
 - 远端：`origin` 是 `a1024053774/EnCopy`，地址走 `ssh.github.com:443`（这台机器连不上 22 端口）；`upstream` 是原仓库 `alejandrobujan/tendedero`，只拉不推。
