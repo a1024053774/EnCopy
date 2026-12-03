@@ -141,7 +141,7 @@ GitHub 页面上的 Contributors 只统计提交的作者；共同作者显示�
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)，上游的版权声明原样保留。LICENSE 末尾的说明同样有效：Tendedero 的名字和图标不在许可范围内。
+MIT，见 [LICENSE](LICENSE)，上游的版权声明原样保留。Tendedero 的名字和图标不在许可范围内，见 [NOTICE.md](NOTICE.md)。
 
 ## 还没做的
 
