@@ -141,7 +141,7 @@ GitHub's Contributors list counts commit authors only; co-authors are shown on e
 
 ## License
 
-MIT, see [LICENSE](LICENSE); the upstream copyright notice is kept as is. The note at the end of LICENSE applies too: the Tendedero name and icon are not covered by the license.
+MIT, see [LICENSE](LICENSE); the upstream copyright notice is kept as is. The Tendedero name and icon are not covered by the license; see [NOTICE.md](NOTICE.md).
 
 ## Not done yet
 
