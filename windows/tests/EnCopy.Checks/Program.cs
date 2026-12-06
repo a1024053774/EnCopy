@@ -286,6 +286,28 @@ public static class Program
         var oneDword = BitConverter.GetBytes(1);
         Check(WithMoveableGlobal(zeroDword, Win32ClipboardBackend.IsZeroDwordGlobal), "DWORD 0 detected as privacy blocked");
         Check(!WithMoveableGlobal(oneDword, Win32ClipboardBackend.IsZeroDwordGlobal), "DWORD 1 allowed");
+
+        // 8K 24bpp DIB 的未压缩字节数会超过 64 MB PNG 上限，但像素数低于产品上限，仍必须完成 BMP→PNG 转换
+        const int width = 7680;
+        const int height = 4320;
+        int rowBytes = ((width * 3) + 3) & ~3;
+        int pixelBytes = rowBytes * height;
+        var dib8k = new byte[40 + pixelBytes];
+        BitConverter.GetBytes(40).CopyTo(dib8k, 0);
+        BitConverter.GetBytes(width).CopyTo(dib8k, 4);
+        BitConverter.GetBytes(height).CopyTo(dib8k, 8);
+        BitConverter.GetBytes((ushort)1).CopyTo(dib8k, 12);
+        BitConverter.GetBytes((ushort)24).CopyTo(dib8k, 14);
+        BitConverter.GetBytes(pixelBytes).CopyTo(dib8k, 20);
+        var dibReader = typeof(Win32ClipboardBackend).GetMethod(
+            "ReadDibAsPngFromGlobal",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        Check(dibReader is not null, "ReadDibAsPngFromGlobal reflection target exists");
+        var converted8k = WithMoveableGlobal(dib8k, hMem =>
+            (byte[]?)dibReader!.Invoke(null, new object?[] { hMem }));
+        Check(converted8k is { Length: > 8 } &&
+              converted8k[0] == 0x89 && converted8k[1] == 0x50 && converted8k[2] == 0x4E && converted8k[3] == 0x47,
+            "8K DIB larger than 64 MB still converts to PNG");
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]
