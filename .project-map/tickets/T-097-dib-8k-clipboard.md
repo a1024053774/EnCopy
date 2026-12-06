@@ -2,7 +2,7 @@
 id: T-097
 title: 修复 8K 剪贴板图片不入库
 type: build
-status: in-progress
+status: closed
 blocked_by: [T-092]
 claimed_by: devin
 supersedes: []
@@ -51,4 +51,4 @@ powershell -ExecutionPolicy Bypass -File evidence/tools/large-object-probe.ps1 `
 | 7680×4320 图片 | 修复后新增 1 张入库 |
 | 1000 个文件 | 新增 1 个 `.files` 清单，清单 1000 行 |
 
-自动化回归构造 7680×4320、24bpp 的 99.5 MB DIB，断言仍能转换成 PNG。实现提交：待填。
+自动化回归构造 7680×4320、24bpp 的 99.5 MB DIB，断言仍能转换成 PNG。实现提交：`48ffd40`。
