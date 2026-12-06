@@ -41,6 +41,7 @@ public partial class App : Application
     private bool _whatsNewQueued;
     private DispatcherTimer? _topHoverTimer;
     private DispatcherTimer? _expiryTimer;
+    private DispatcherTimer? _indexRefreshTimer;
     private readonly TopEdgeHoverTracker _hoverTracker = new();
     private readonly ForegroundAppTracker _foregroundTracker = new();
     private WinEventDelegate? _winEventDelegate;
@@ -91,11 +92,13 @@ public partial class App : Application
 
         _line.ClearExpired();
 
+        _indexRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _indexRefreshTimer.Tick += (_, _) => FlushIndexRefresh();
         _searchIndex = new SearchIndex(
             _history,
             onImageIndexed: _ => Dispatcher.BeginInvoke(
                 DispatcherPriority.Background,
-                new Action(() => _line?.RefreshAfterIndexUpdate())));
+                new Action(ScheduleIndexRefresh)));
         _searchIndex.ScanUnindexedImages();
         RunRetentionIfDue();
 
@@ -257,6 +260,24 @@ public partial class App : Application
             welcomeTimer.Start();
         }
         QueueWhatsNewWhenReady();
+    }
+
+    private void ScheduleIndexRefresh()
+    {
+        if (_panel is not { IsSummoned: true } || _indexRefreshTimer is null || _indexRefreshTimer.IsEnabled)
+        {
+            return;
+        }
+        _indexRefreshTimer.Start();
+    }
+
+    private void FlushIndexRefresh()
+    {
+        _indexRefreshTimer?.Stop();
+        if (_panel is { IsSummoned: true })
+        {
+            _line?.RefreshAfterIndexUpdate();
+        }
     }
 
     private void HandleNotesFolderChanged()
