@@ -53,7 +53,9 @@ public sealed class History : IDisposable
         double UsedUnix,
         string? AppName,
         bool Shrunk,
-        double? TtlSeconds);
+        double? TtlSeconds,
+        bool OcrIndexed,
+        bool HasOcrWords);
 
     private readonly string _rootDir;
     private readonly SqliteConnection _db;
@@ -887,7 +889,7 @@ public sealed class History : IDisposable
         {
             var list = new List<KeptEntry>();
             using var cmd = _db.CreateCommand();
-            cmd.CommandText = $"SELECT path, used, shrunk, app, ttl FROM item {whereClause} ORDER BY used DESC, id DESC";
+            cmd.CommandText = $"SELECT path, used, shrunk, app, ttl, (ocr_text IS NOT NULL), (ocr_text IS NOT NULL AND TRIM(ocr_text) <> '') FROM item {whereClause} ORDER BY used DESC, id DESC";
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
@@ -897,7 +899,9 @@ public sealed class History : IDisposable
                 bool shrunk = reader.GetInt64(2) != 0;
                 var app = reader.IsDBNull(3) ? null : reader.GetString(3);
                 double? ttl = reader.IsDBNull(4) ? null : reader.GetDouble(4);
-                list.Add(new KeptEntry(abs, rel, used, app, shrunk, ttl));
+                bool ocrIndexed = reader.GetInt64(5) != 0;
+                bool hasOcrWords = reader.GetInt64(6) != 0;
+                list.Add(new KeptEntry(abs, rel, used, app, shrunk, ttl, ocrIndexed, hasOcrWords));
             }
             return list;
         }

@@ -427,10 +427,41 @@ public sealed class SearchIndex : IDisposable
     {
         foreach (var entry in _history.AllEntriesWithMeta())
         {
-            if (IsRecognizableImagePath(entry.FullPath) && File.Exists(entry.FullPath))
+            if (!IsRecognizableImagePath(entry.FullPath) || !File.Exists(entry.FullPath))
+            {
+                continue;
+            }
+
+            if (entry.HasOcrWords && entry.Shrunk)
+            {
+                continue;
+            }
+
+            if (!entry.OcrIndexed || !HasCurrentCacheFingerprint(entry.FullPath))
             {
                 Enqueue(entry.FullPath);
             }
+        }
+    }
+
+    private bool HasCurrentCacheFingerprint(string fullPath)
+    {
+        try
+        {
+            var info = new FileInfo(fullPath);
+            if (!info.Exists || info.Length <= 0) return false;
+            var cacheKey = _history.StoredKeyFor(fullPath) ?? fullPath;
+            lock (_stateLock)
+            {
+                return _cache.TryGetValue(cacheKey, out var existing) &&
+                       existing.FileSize == info.Length &&
+                       existing.LastWriteUtcTicks == info.LastWriteTimeUtc.Ticks &&
+                       string.Equals(existing.LanguageSignature, _languageSignature, StringComparison.Ordinal);
+            }
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 
