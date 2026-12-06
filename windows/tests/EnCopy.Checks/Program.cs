@@ -2204,6 +2204,14 @@ public static class Program
         var textSharePayload = WindowsShareService.BuildPayload([line.ShownItems[1]]);
         Check(textSharePayload.PlainText == line.ShownItems[1].FullText && textSharePayload.FilePaths.Count == 0,
             $"Single text note share must omit internal .txt file path (count={textSharePayload.FilePaths.Count})");
+        var productType = Microsoft.Win32.Registry.GetValue(
+            @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\ProductOptions",
+            "ProductType",
+            null) as string;
+        var expectedShareSupported = !string.Equals(productType, "ServerNT", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(productType, "LanmanNT", StringComparison.OrdinalIgnoreCase);
+        Check(WindowsShareService.IsSupported == expectedShareSupported,
+            $"Share support gate must match ProductType={productType ?? "<missing>"}");
 
         // 审查回归 6（P3）：悬停放大窗顶部必须位于搜索框底边之下，绝不遮挡 SearchShell
         double zoomTop = HoverZoomController.ComputeZoomWindowTopDip(workTopDip: 30, panelContentBottomDip: 298, workHeightDip: 1010, zoomWindowHeightDip: 260);
