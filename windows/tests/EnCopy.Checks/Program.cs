@@ -1202,6 +1202,14 @@ public static class Program
         Check(Localization.L("Copied. Press Ctrl+V to paste.") == "已复制，按 Ctrl+V 粘贴", "Simplified Chinese copy matches");
         Check(Localization.Format("Basket {0}", 4) == "篮子 4 件", "Chinese basket format matches");
         Check(Localization.Format("{0} of {1}", 3, 10) == "3 / 10", "Chinese count format matches");
+
+        var dbError = App.HistoryDatabaseErrorText(new IOException("locked"));
+        Check(dbError.Contains(DataFolder.HistoryDatabasePath, StringComparison.OrdinalIgnoreCase) && dbError.Contains("详情：", StringComparison.Ordinal),
+            "Chinese history database startup error is explicit and includes path/details");
+        Localization.SetLanguageOverride("en");
+        dbError = App.HistoryDatabaseErrorText(new IOException("locked"));
+        Check(dbError.Contains(DataFolder.HistoryDatabasePath, StringComparison.OrdinalIgnoreCase) && dbError.Contains("Close any program", StringComparison.Ordinal),
+            "English history database startup error is explicit and includes path/recovery");
     }
 
     private static void TestSettingsAndNoteParsing()
