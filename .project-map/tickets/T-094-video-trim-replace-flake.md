@@ -1,8 +1,8 @@
----
+﻿---
 id: T-094
-title: Windows 视频裁剪替换原文件偶发拒绝访问
+title: Windows è§†é¢‘è£å‰ªæ›¿æ¢åŽŸæ–‡ä»¶å¶å‘æ‹’ç»è®¿é—®
 type: build
-status: in-progress
+status: closed
 blocked_by: [T-091]
 claimed_by: devin
 supersedes:
@@ -10,23 +10,24 @@ supersedes:
 
 ## What to build
 
-T-092 基线验证时发现 `VideoTrimBoundaryExportAndHiddenTemp` 在干净 Windows 上偶发失败：裁剪渲染已经完成后，`File.Move(tempPath, full, overwrite: true)` 抛 `UnauthorizedAccessException`，失败率约 2/5。用户真正裁剪录屏时会看到裁剪失败，且隐藏临时文件清理依赖异常路径。
+T-092 åŸºçº¿éªŒè¯æ—¶å‘çŽ° `VideoTrimBoundaryExportAndHiddenTemp` åœ¨å¹²å‡€ Windows ä¸Šå¶å‘å¤±è´¥ï¼šè£å‰ªæ¸²æŸ“å·²ç»å®ŒæˆåŽï¼Œ`File.Move(tempPath, full, overwrite: true)` æŠ› `UnauthorizedAccessException`ï¼Œå¤±è´¥çŽ‡çº¦ 2/5ã€‚ç”¨æˆ·çœŸæ­£è£å‰ªå½•å±æ—¶ä¼šçœ‹åˆ°è£å‰ªå¤±è´¥ï¼Œä¸”éšè—ä¸´æ—¶æ–‡ä»¶æ¸…ç†ä¾èµ–å¼‚å¸¸è·¯å¾„ã€‚
 
-修真实原因：WinRT `MediaClip`/`MediaComposition`/渲染管线可能在 `RenderToFileAsync` 返回后仍短暂持有源 MP4。替换原文件前必须确定释放输入资源；如果平台关闭句柄有短暂尾延迟，用有界重试等它落下，不能无限等，也不能吞掉失败。输出仍用同目录点开头隐藏临时文件，失败时清理，成功后恢复普通属性。
+ä¿®çœŸå®žåŽŸå› ï¼šWinRT `MediaClip`/`MediaComposition`/æ¸²æŸ“ç®¡çº¿å¯èƒ½åœ¨ `RenderToFileAsync` è¿”å›žåŽä»çŸ­æš‚æŒæœ‰æº MP4ã€‚æ›¿æ¢åŽŸæ–‡ä»¶å‰å¿…é¡»ç¡®å®šé‡Šæ”¾è¾“å…¥èµ„æºï¼›å¦‚æžœå¹³å°å…³é—­å¥æŸ„æœ‰çŸ­æš‚å°¾å»¶è¿Ÿï¼Œç”¨æœ‰ç•Œé‡è¯•ç­‰å®ƒè½ä¸‹ï¼Œä¸èƒ½æ— é™ç­‰ï¼Œä¹Ÿä¸èƒ½åžæŽ‰å¤±è´¥ã€‚è¾“å‡ºä»ç”¨åŒç›®å½•ç‚¹å¼€å¤´éšè—ä¸´æ—¶æ–‡ä»¶ï¼Œå¤±è´¥æ—¶æ¸…ç†ï¼ŒæˆåŠŸåŽæ¢å¤æ™®é€šå±žæ€§ã€‚
 
-不放宽现有检查，不改用户可见的裁剪边界和结果。
+ä¸æ”¾å®½çŽ°æœ‰æ£€æŸ¥ï¼Œä¸æ”¹ç”¨æˆ·å¯è§çš„è£å‰ªè¾¹ç•Œå’Œç»“æžœã€‚
 
 ## Acceptance
 
-- [ ] 用隔离检查聚焦 `VideoTrimBoundaryExportAndHiddenTemp` 连续跑至少 10 次全绿；修复前保留失败证据。
-- [ ] 全套 `windows/scripts/check.ps1` 全绿。
-- [ ] 裁剪成功后时长和隐藏临时文件断言不变；失败路径不留下 `.trimming-*`。
-- [ ] PR 说明根因、修复方式和有界重试的上限。
+- [x] ç”¨éš”ç¦»æ£€æŸ¥èšç„¦ `VideoTrimBoundaryExportAndHiddenTemp` è¿žç»­è·‘è‡³å°‘ 10 æ¬¡å…¨ç»¿ï¼›ä¿®å¤å‰ä¿ç•™å¤±è´¥è¯æ®ã€‚
+- [x] å…¨å¥— `windows/scripts/check.ps1` å…¨ç»¿ã€‚
+- [x] è£å‰ªæˆåŠŸåŽæ—¶é•¿å’Œéšè—ä¸´æ—¶æ–‡ä»¶æ–­è¨€ä¸å˜ï¼›å¤±è´¥è·¯å¾„ä¸ç•™ä¸‹ `.trimming-*`ã€‚
+- [x] PR è¯´æ˜Žæ ¹å› ã€ä¿®å¤æ–¹å¼å’Œæœ‰ç•Œé‡è¯•çš„ä¸Šé™ã€‚
 
 ## Resolution
 
-修复前证据：`evidence/T-093/check-before-pr.log` 中 `[FAIL] VideoTrimBoundaryExportAndHiddenTemp ... UnauthorizedAccessException`；同一版本聚焦跑 5 次，0/2/4 通过、1/3 失败（`evidence/T-093/video-focused-*.log`）。
+ä¿®å¤å‰è¯æ®ï¼š`evidence/T-093/check-before-pr.log` ä¸­ `[FAIL] VideoTrimBoundaryExportAndHiddenTemp ... UnauthorizedAccessException`ï¼›åŒä¸€ç‰ˆæœ¬èšç„¦è·‘ 5 æ¬¡ï¼Œ0/2/4 é€šè¿‡ã€1/3 å¤±è´¥ï¼ˆ`evidence/T-093/video-focused-*.log`ï¼‰ã€‚
 
-实现：`VideoTrimExporter` 现在持有并释放 WinRT `StorageFile`、`MediaClip`、`MediaComposition`（按它们是否公开 `IDisposable` 做兼容关闭），生成纯色测试视频和读取时长路径也一起释放。渲染返回后替换原文件走有界重试：最多 20 次、每次间隔 50 ms（约 1 秒），只在 `IOException`/`UnauthorizedAccessException` 时等待平台句柄尾延迟，最后一次失败仍抛出；隐藏临时文件仍由原有 `finally` 清理。
+å®žçŽ°ï¼š`VideoTrimExporter` çŽ°åœ¨æŒæœ‰å¹¶é‡Šæ”¾ WinRT `StorageFile`ã€`MediaClip`ã€`MediaComposition`ï¼ˆæŒ‰å®ƒä»¬æ˜¯å¦å…¬å¼€ `IDisposable` åšå…¼å®¹å…³é—­ï¼‰ï¼Œç”Ÿæˆçº¯è‰²æµ‹è¯•è§†é¢‘å’Œè¯»å–æ—¶é•¿è·¯å¾„ä¹Ÿä¸€èµ·é‡Šæ”¾ã€‚æ¸²æŸ“è¿”å›žåŽæ›¿æ¢åŽŸæ–‡ä»¶èµ°æœ‰ç•Œé‡è¯•ï¼šæœ€å¤š 20 æ¬¡ã€æ¯æ¬¡é—´éš” 50 msï¼ˆçº¦ 1 ç§’ï¼‰ï¼Œåªåœ¨ `IOException`/`UnauthorizedAccessException` æ—¶ç­‰å¾…å¹³å°å¥æŸ„å°¾å»¶è¿Ÿï¼Œæœ€åŽä¸€æ¬¡å¤±è´¥ä»æŠ›å‡ºï¼›éšè—ä¸´æ—¶æ–‡ä»¶ä»ç”±åŽŸæœ‰ `finally` æ¸…ç†ã€‚
 
-验证：修复后 `evidence/T-094/video-focused-fixed-0.log` 到 `video-focused-fixed-9.log` 连续 10 次 `[PASS] VideoTrimBoundaryExportAndHiddenTemp`；全套检查 `evidence/T-094-fixbuild-check.log` 末尾 `[check] PASS`。
+éªŒè¯ï¼šä¿®å¤åŽ `evidence/T-094/video-focused-fixed-0.log` åˆ° `video-focused-fixed-9.log` è¿žç»­ 10 æ¬¡ `[PASS] VideoTrimBoundaryExportAndHiddenTemp`ï¼›å…¨å¥—æ£€æŸ¥ `evidence/T-094-fixbuild-check.log` æœ«å°¾ `[check] PASS`ã€‚
+
