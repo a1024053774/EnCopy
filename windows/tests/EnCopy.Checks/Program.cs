@@ -3053,6 +3053,30 @@ public static class Program
                 Check(history.OcrWordsOf(retryImgPath) == "ZH_UPGRADED_WORDS",
                     $"Installing zh-Hans-CN must invalidate en-only cache and re-index original image, got '{history.OcrWordsOf(retryImgPath)}'");
             }
+
+            // 英文 OCR 对中文图留下空串、之后又被缩图时，补装中文包仍要通过周期扫描重试
+            var emptyOcrImgPath = Path.Combine(DataFolder.ScreenshotsFolder, "Clipboard 2026-11-27 at 04.06.00.png");
+            WriteTextBannerPng(emptyOcrImgPath, " empty OCR fixture ", "第二行", width: 1400, height: 920);
+            history.RecordImage(emptyOcrImgPath, ocrWords: null, pngBytesForHash: File.ReadAllBytes(emptyOcrImgPath), usedAt: DateTime.UtcNow.AddMinutes(-10));
+            scriptedBackend.SetLanguages(["en-US"]);
+            using (var idxEmptyEn = new SearchIndex(history, backend: scriptedBackend, cachePath: cacheFile))
+            {
+                scriptedBackend.EmptyNextCall = true;
+                idxEmptyEn.Enqueue(emptyOcrImgPath);
+                idxEmptyEn.FlushAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                Check(history.OcrWordsOf(emptyOcrImgPath) == string.Empty,
+                    $"Expected empty-string OCR result to be stored, got '{history.OcrWordsOf(emptyOcrImgPath)}'");
+            }
+            history.SetShrunk(emptyOcrImgPath, true);
+
+            scriptedBackend.SetLanguages(["en-US", "zh-Hans-CN"]);
+            using (var idxEmptyZh = new SearchIndex(history, backend: scriptedBackend, cachePath: cacheFile))
+            {
+                idxEmptyZh.ScanUnindexedImages();
+                idxEmptyZh.FlushAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                Check(history.OcrWordsOf(emptyOcrImgPath) == "ZH_UPGRADED_WORDS",
+                    $"Shrunk empty-OCR image must retry after language upgrade, got '{history.OcrWordsOf(emptyOcrImgPath)}'");
+            }
         }
         finally
         {
@@ -4320,6 +4344,7 @@ public static class Program
     {
         private IReadOnlyList<string> _langs;
         public bool FailNextCall { get; set; }
+        public bool EmptyNextCall { get; set; }
 
         public ScriptedOcrBackend(IReadOnlyList<string> langs) => _langs = langs;
 
@@ -4335,6 +4360,11 @@ public static class Program
             {
                 FailNextCall = false;
                 return Task.FromResult<string?>(null);
+            }
+            if (EmptyNextCall)
+            {
+                EmptyNextCall = false;
+                return Task.FromResult<string?>(string.Empty);
             }
             string words = preferredLanguageTag is not null && preferredLanguageTag.StartsWith("zh", StringComparison.OrdinalIgnoreCase)
                 ? "ZH_UPGRADED_WORDS"

@@ -432,7 +432,7 @@ public sealed class SearchIndex : IDisposable
                 continue;
             }
 
-            if (entry.OcrIndexed && entry.Shrunk)
+            if (entry.HasOcrWords && entry.Shrunk)
             {
                 continue;
             }
