@@ -39,4 +39,4 @@ T-093 基线显示 5 万条历史下清理预览耗时 1853.394 ms、保留策�
 - 优化后：1093.852 ms；复测 1112.317 / 1057.237 / 1028.968 ms，候选数和字节数均不变（`evidence/T-099/cleanup-preview-after-parallel.json`、`cleanup-preview-after-repeats.txt`），约快 40–44%。
 - `powershell -ExecutionPolicy Bypass -File windows/scripts/check.ps1` 第一次遇到既有 window-traits 断言偶发失败，重跑通过，最后一行 `[check] PASS`（`evidence/T-099/check-retry.log`）。
 
-提交号：待填。
+提交号：3c405ba。
