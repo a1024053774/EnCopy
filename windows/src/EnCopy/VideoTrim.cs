@@ -29,17 +29,40 @@ public static class VideoTrimExporter
     public static async Task CreateSolidColorVideoAsync(string path, TimeSpan duration)
     {
         var composition = new MediaComposition();
-        composition.Clips.Add(MediaClip.CreateFromColor(Windows.UI.Color.FromArgb(255, 24, 88, 180), duration));
-        await RenderCompositionToNewFile(composition, path).ConfigureAwait(false);
+        var clip = MediaClip.CreateFromColor(Windows.UI.Color.FromArgb(255, 24, 88, 180), duration);
+        composition.Clips.Add(clip);
+        try
+        {
+            await RenderCompositionToNewFile(composition, path).ConfigureAwait(false);
+        }
+        finally
+        {
+            CloseWinRtObject(composition);
+            CloseWinRtObject(clip);
+        }
     }
 
     public static async Task<TimeSpan> GetDurationAsync(string path)
     {
         var file = await StorageFile.GetFileFromPathAsync(Path.GetFullPath(path));
-        var props = await file.Properties.GetVideoPropertiesAsync();
-        if (props.Duration > TimeSpan.Zero) return props.Duration;
-        var clip = await MediaClip.CreateFromFileAsync(file);
-        return clip.OriginalDuration;
+        try
+        {
+            var props = await file.Properties.GetVideoPropertiesAsync();
+            if (props.Duration > TimeSpan.Zero) return props.Duration;
+            var clip = await MediaClip.CreateFromFileAsync(file);
+            try
+            {
+                return clip.OriginalDuration;
+            }
+            finally
+            {
+                CloseWinRtObject(clip);
+            }
+        }
+        finally
+        {
+            CloseWinRtObject(file);
+        }
     }
 
     public static async Task TrimInPlaceAsync(string path, TimeSpan start, TimeSpan end)
@@ -58,18 +81,49 @@ public static class VideoTrimExporter
         {
             var sourceFile = await StorageFile.GetFileFromPathAsync(full);
             var clip = await MediaClip.CreateFromFileAsync(sourceFile);
-            clip.TrimTimeFromStart = plan.Start;
-            clip.TrimTimeFromEnd = duration - plan.End;
             var composition = new MediaComposition();
-            composition.Clips.Add(clip);
-            await RenderCompositionToNewFile(composition, tempPath).ConfigureAwait(false);
+            try
+            {
+                clip.TrimTimeFromStart = plan.Start;
+                clip.TrimTimeFromEnd = duration - plan.End;
+                composition.Clips.Add(clip);
+                await RenderCompositionToNewFile(composition, tempPath).ConfigureAwait(false);
+            }
+            finally
+            {
+                CloseWinRtObject(composition);
+                CloseWinRtObject(clip);
+                CloseWinRtObject(sourceFile);
+            }
             try { File.SetAttributes(tempPath, System.IO.FileAttributes.Hidden); } catch { }
-            File.Move(tempPath, full, overwrite: true);
+            await MoveAfterRenderAsync(tempPath, full).ConfigureAwait(false);
             try { File.SetAttributes(full, System.IO.FileAttributes.Normal); } catch { }
         }
         finally
         {
             if (File.Exists(tempPath)) File.Delete(tempPath);
+        }
+    }
+
+    private static void CloseWinRtObject(object? value)
+    {
+        (value as IDisposable)?.Dispose();
+    }
+
+    private static async Task MoveAfterRenderAsync(string tempPath, string fullPath)
+    {
+        const int maxAttempts = 20;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(tempPath, fullPath, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (attempt < maxAttempts && (ex is UnauthorizedAccessException or IOException))
+            {
+                await Task.Delay(50).ConfigureAwait(false);
+            }
         }
     }
 
