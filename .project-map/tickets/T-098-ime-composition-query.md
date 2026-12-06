@@ -43,4 +43,4 @@ T-092 第二轮真机验证发现：在搜索框用微软拼音输入 `ceshi` �
   - Esc 取消组合后恢复空搜索，绳不关闭。
   - 证据：`evidence/T-098/retest/03-ime-composition-uncommitted.png`、`05-committed-chinese-search.png`、`06-escape-cancelled-composition.png`、`observations.txt`；录屏 `C:\Users\Administrator\screencasts\rec-2e2504e7-dde2-484c-9ba1-776c3b836f99\rec-2e2504e7-dde2-484c-9ba1-776c3b836f99-edited.mp4`。
 
-提交号：待填。
+提交号：`b1d192b`。
