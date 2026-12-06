@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using Microsoft.Data.Sqlite;
 
 namespace EnCopy;
 
@@ -47,6 +48,10 @@ public partial class App : Application
     private WinEventDelegate? _winEventDelegate;
     private IntPtr _foregroundHook;
 
+    public static string HistoryDatabaseErrorText(Exception ex) => Localization.Format("EnCopy can't open its history database.\n\n{0}\n\nClose any program holding it open, then start EnCopy again.\n\nDetails: {1}",
+        DataFolder.HistoryDatabasePath,
+        ex.Message);
+
     private delegate void WinEventDelegate(
         IntPtr hWinEventHook,
         uint eventType,
@@ -79,7 +84,20 @@ public partial class App : Application
         _settingsStore.Save(_settings);
         ScreenPlacement.SetLineSize(_settings.NormalizedLineSize);
         _onboardingPending = !_settings.RecordingExplained && !IsInChecksRunner();
-        _history = new History();
+        try
+        {
+            _history = new History();
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(
+                HistoryDatabaseErrorText(ex),
+                Localization.L("History database unavailable"),
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            Shutdown();
+            return;
+        }
         _line = new Line(_history, keepOnLine: _settings.NormalizedKeepOnLine)
         {
             Theme = _settings.GetActiveTheme(),
