@@ -338,7 +338,7 @@ public static class Retention
                     continue;
                 }
                 // 尚未完成首次原图 OCR（ocr_text IS NULL）且系统有可用识字引擎时暂缓缩小，保证先存原图文字再缩图
-                bool canShrink = !hasOcrEngine || history.OcrWordsOf(full) is not null;
+                bool canShrink = !hasOcrEngine || item.OcrIndexed;
                 if (ageSeconds > OriginalImageDays * 86400.0 && canShrink)
                 {
                     shrunk.Add(full);
