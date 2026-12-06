@@ -2,7 +2,7 @@
 id: T-096
 title: 合并并跳过隐藏状态的 OCR 索引刷新
 type: build
-status: in-progress
+status: closed
 blocked_by: [T-093, T-095]
 claimed_by: devin
 supersedes: []
