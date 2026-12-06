@@ -373,7 +373,7 @@ public static class Program
         long targetBytes = targetMb * 1024L * 1024L;
         long bytesTotal = 0;
         int count = 0;
-        var old = DateTime.UtcNow.AddDays(-35);
+        var now = DateTime.UtcNow;
         WritePerfSettings();
         Directory.CreateDirectory(DataFolder.NotesFolder);
         Directory.CreateDirectory(DataFolder.FilesFolder);
@@ -384,8 +384,8 @@ public static class Program
             var png = EncodePng(1024, 1024, noise: true, seed: count);
             var path = Path.Combine(DataFolder.ScreenshotsFolder, $"Perf retention {count:000}.png");
             File.WriteAllBytes(path, png);
-            File.SetLastWriteTimeUtc(path, old);
-            history.RecordImage(path, ocrWords: "perf retention noise image", pngBytesForHash: null, usedAt: old, appName: "Photos");
+            File.SetLastWriteTimeUtc(path, now);
+            history.RecordImage(path, ocrWords: "perf retention noise image", pngBytesForHash: null, usedAt: now, appName: "Photos");
             bytesTotal += png.Length;
             count++;
         }

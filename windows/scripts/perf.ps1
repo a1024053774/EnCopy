@@ -25,10 +25,7 @@ if ([string]::IsNullOrWhiteSpace($OutputDir)) {
 }
 New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
 
-$dailyDir = Join-Path $env:LOCALAPPDATA 'Programs\EnCopy'
-$dailyRunning = @(Get-Process -Name 'EnCopy' -ErrorAction SilentlyContinue | Where-Object {
-    try { -not [string]::IsNullOrEmpty($_.Path) -and $_.Path.StartsWith($dailyDir, [System.StringComparison]::OrdinalIgnoreCase) } catch { $false }
-})
+$dailyRunning = @(Get-Process -Name 'EnCopy' -ErrorAction SilentlyContinue)
 if ($dailyRunning.Count -gt 0) {
     Write-Output 'Daily EnCopy is running. Close it before running perf.ps1; the script will not close or modify the daily installation.'
     exit 2
@@ -68,6 +65,46 @@ function Set-ClipboardTextSafe([string]$Text) {
         }
     }
     return $false
+}
+
+function Copy-ClipboardDataObject {
+    Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+    try {
+        $source = [System.Windows.Forms.Clipboard]::GetDataObject()
+        if ($null -eq $source) { return $null }
+        $copy = New-Object System.Windows.Forms.DataObject
+        foreach ($format in $source.GetFormats()) {
+            try {
+                $data = $source.GetData($format)
+                if ($null -eq $data) { continue }
+                if ($data -is [System.IO.Stream]) {
+                    $memory = New-Object System.IO.MemoryStream
+                    if ($data.CanSeek) { $data.Position = 0 }
+                    $data.CopyTo($memory)
+                    $memory.Position = 0
+                    $data = $memory
+                }
+                $copy.SetData($format, $data)
+            } catch {
+            }
+        }
+        return $copy
+    } catch {
+        return $null
+    }
+}
+
+function Restore-ClipboardDataObject($Backup) {
+    if ($null -eq $Backup) { return }
+    Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+    for ($i = 0; $i -lt 8; $i++) {
+        try {
+            [System.Windows.Forms.Clipboard]::SetDataObject($Backup, $true)
+            return
+        } catch {
+            Start-Sleep -Milliseconds 30
+        }
+    }
 }
 
 function Wait-ClipboardIngest([System.Diagnostics.Process]$Process, [string]$RunId, [int]$TimeoutMs) {
@@ -140,33 +177,33 @@ function Start-DevAndMeasure([string]$RunId) {
 }
 
 function Measure-StartupSet([string]$Label, [switch]$ResetData) {
-    $cold = @()
-    $hot = @()
-    $memoryCold = @()
-    $memoryHot = @()
+    $firstRuns = @()
+    $repeatRuns = @()
+    $memoryFirst = @()
+    $memoryRepeat = @()
     for ($i = 0; $i -lt $Repeats; $i++) {
         Stop-DevProcesses
         if ($ResetData) {
             if (Test-Path $devDataDir) { Remove-Item $devDataDir -Recurse -Force }
             Invoke-PerfTool @('seed', '--count', '0') (Join-Path $OutputDir "seed-empty-$Label-$i.json") | Out-Null
         }
-        $first = Start-DevAndMeasure "$Label-cold-$i"
-        $cold += $first.startupMs
-        $memoryCold += $first.metrics
+        $first = Start-DevAndMeasure "$Label-first-$i"
+        $firstRuns += $first.startupMs
+        $memoryFirst += $first.metrics
         Stop-DevProcesses
-        $second = Start-DevAndMeasure "$Label-hot-$i"
-        $hot += $second.startupMs
-        $memoryHot += $second.metrics
+        $second = Start-DevAndMeasure "$Label-repeat-$i"
+        $repeatRuns += $second.startupMs
+        $memoryRepeat += $second.metrics
         Stop-DevProcesses
     }
     return [ordered]@{
         label = $Label
-        coldMs = $cold
-        hotMs = $hot
-        coldMedianMs = (Median $cold)
-        hotMedianMs = (Median $hot)
-        memoryAfterCold = $memoryCold[-1]
-        memoryAfterHot = $memoryHot[-1]
+        firstRunMs = $firstRuns
+        repeatRunMs = $repeatRuns
+        firstRunMedianMs = (Median $firstRuns)
+        repeatRunMedianMs = (Median $repeatRuns)
+        memoryAfterFirstRun = $memoryFirst[-1]
+        memoryAfterRepeatRun = $memoryRepeat[-1]
     }
 }
 
@@ -188,10 +225,28 @@ function ContextSwitchRate {
     }
 }
 
+function Wait-ProcessQuiet([System.Diagnostics.Process]$Process, [int]$MinimumSeconds, [int]$WindowSeconds, [double]$CpuMsThreshold, [int]$TimeoutSeconds) {
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $cpuStart = (Get-Process -Id $Process.Id).TotalProcessorTime.TotalMilliseconds
+    Start-Sleep -Seconds $MinimumSeconds
+    while ($sw.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        $before = (Get-Process -Id $Process.Id).TotalProcessorTime.TotalMilliseconds
+        Start-Sleep -Seconds $WindowSeconds
+        $after = (Get-Process -Id $Process.Id).TotalProcessorTime.TotalMilliseconds
+        $delta = $after - $before
+        if ($delta -le $CpuMsThreshold) {
+            $cpuTotal = $after - $cpuStart
+            return [ordered]@{ seconds = [math]::Round($sw.Elapsed.TotalSeconds, 3); cpuMs = [math]::Round($cpuTotal, 3); quietWindowCpuMs = [math]::Round($delta, 3); timedOut = $false }
+        }
+    }
+    $cpuTotal = (Get-Process -Id $Process.Id).TotalProcessorTime.TotalMilliseconds - $cpuStart
+    return [ordered]@{ seconds = [math]::Round($sw.Elapsed.TotalSeconds, 3); cpuMs = [math]::Round($cpuTotal, 3); quietWindowCpuMs = $null; timedOut = $true }
+}
+
 function Measure-Idle {
     Stop-DevProcesses
     $start = Start-DevAndMeasure 'idle-start'
-    Start-Sleep -Seconds 20
+    $settle = Wait-ProcessQuiet $start.process -MinimumSeconds 20 -WindowSeconds 5 -CpuMsThreshold 100 -TimeoutSeconds 180
     $before = Read-ProcessMetrics $start.process
     $ctxBefore = ContextSwitchRate
     Start-Sleep -Seconds $IdleSeconds
@@ -200,6 +255,7 @@ function Measure-Idle {
     $cpuMs = $after.totalProcessorMs - $before.totalProcessorMs
     $result = [ordered]@{
         seconds = $IdleSeconds
+        settle = $settle
         cpuMs = [math]::Round($cpuMs, 3)
         cpuPercentOfOneCore = [math]::Round($cpuMs / ($IdleSeconds * 10.0), 4)
         contextSwitchesPerSecBefore = $ctxBefore
@@ -238,11 +294,13 @@ $report = [ordered]@{
         idleSeconds = $IdleSeconds
     }
     notes = @(
-        'startupMs measures process start until EnCopy Dev ingests a clipboard readiness probe; it is a no-key proxy for being ready to summon.',
-        'The script writes temporary text to the system clipboard for readiness and ingest measurements, and removes only EnCopy Dev data at the end.',
+        'startupMs measures process start until EnCopy Dev ingests a clipboard readiness probe; firstRun is not a true operating-system cold start because this script does not purge system file caches.',
+        'The script writes temporary text to the system clipboard for readiness and ingest measurements, restores the prior clipboard data object on exit, and removes only EnCopy Dev data at the end.',
         'Interactive measurements that require keys or pixels (Alt+C latency, visible-line idle, frames, quicklook memory) are documented in T-093 and measured with evidence/tools.'
     )
 }
+
+$clipboardBackup = Copy-ClipboardDataObject
 
 try {
     Write-Output '[perf] Measuring empty-data startup...'
@@ -285,7 +343,8 @@ try {
     if (-not $SkipRetention) {
         Write-Output '[perf] Building 1.1 GB original-image fixture and measuring retention...'
         $report.retentionSetup = Invoke-PerfTool @('retention-setup', '--target-mb', '1100') (Join-Path $OutputDir 'retention-setup.json')
-        $report.retentionRun = Invoke-PerfTool @('retention-run') (Join-Path $OutputDir 'retention-run.json')
+        $retentionCapBytes = 200L * 1024L * 1024L
+        $report.retentionRun = Invoke-PerfTool @('retention-run', '--cap-bytes', "$retentionCapBytes") (Join-Path $OutputDir 'retention-run.json')
     }
 
     if (-not $SkipPackage) {
@@ -311,6 +370,7 @@ finally {
     } else {
         Stop-DevProcesses
     }
+    Restore-ClipboardDataObject $clipboardBackup
 }
 
 $jsonPath = Join-Path $OutputDir 'perf-results.json'
@@ -330,14 +390,15 @@ $md.Add('')
 $md.Add('| Measurement | Median / value | Runs |')
 $md.Add('| --- | ---: | --- |')
 if ($report.startupEmpty) {
-    $md.Add("| Startup empty cold (ms) | $([math]::Round($report.startupEmpty.coldMedianMs,1)) | $(Format-MsList $report.startupEmpty.coldMs) |")
-    $md.Add("| Startup empty hot (ms) | $([math]::Round($report.startupEmpty.hotMedianMs,1)) | $(Format-MsList $report.startupEmpty.hotMs) |")
+    $md.Add("| Startup empty first run (ms) | $([math]::Round($report.startupEmpty.firstRunMedianMs,1)) | $(Format-MsList $report.startupEmpty.firstRunMs) |")
+    $md.Add("| Startup empty repeat run (ms) | $([math]::Round($report.startupEmpty.repeatRunMedianMs,1)) | $(Format-MsList $report.startupEmpty.repeatRunMs) |")
 }
 if ($report.startupLarge) {
-    $md.Add("| Startup large cold (ms) | $([math]::Round($report.startupLarge.coldMedianMs,1)) | $(Format-MsList $report.startupLarge.coldMs) |")
-    $md.Add("| Startup large hot (ms) | $([math]::Round($report.startupLarge.hotMedianMs,1)) | $(Format-MsList $report.startupLarge.hotMs) |")
+    $md.Add("| Startup large first run (ms) | $([math]::Round($report.startupLarge.firstRunMedianMs,1)) | $(Format-MsList $report.startupLarge.firstRunMs) |")
+    $md.Add("| Startup large repeat run (ms) | $([math]::Round($report.startupLarge.repeatRunMedianMs,1)) | $(Format-MsList $report.startupLarge.repeatRunMs) |")
 }
 if ($report.idleHiddenLine) {
+    $md.Add("| Post-readiness settle CPU before quiet idle (ms) | $($report.idleHiddenLine.settle.cpuMs) | settle seconds $($report.idleHiddenLine.settle.seconds) |")
     $md.Add("| Idle hidden CPU over $($report.idleHiddenLine.seconds)s (ms) | $($report.idleHiddenLine.cpuMs) | once |")
 }
 if ($report.search10k) {
