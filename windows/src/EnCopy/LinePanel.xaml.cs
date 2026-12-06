@@ -242,6 +242,7 @@ public partial class LinePanel : Window
     private bool _isDraggingOut;
     private int _openContextMenus;
     private bool _imeCompositionActive;
+    private bool _querySyncQueued;
     private DateTime _lastKeyUtc = DateTime.MinValue;
     private DateTime _lastDeactivatedUtc = DateTime.MinValue;
     private string? _conflictNotice;
@@ -1728,7 +1729,7 @@ public partial class LinePanel : Window
             FlightOverlay.FallCard(fallEl, GetVisualScreenDip(fallEl), Line.TiltFor(aboutToFall.FilePath));
         }
 
-        bool composing = e.Key == Key.ImeProcessed || e.Key == Key.DeadCharProcessed || HasActiveImeCompositionString();
+        bool composing = _imeCompositionActive || e.Key == Key.ImeProcessed || e.Key == Key.DeadCharProcessed || HasActiveImeCompositionString();
         bool caretAtEnd = QueryBox.SelectionLength == 0 && QueryBox.CaretIndex == QueryBox.Text.Length;
 
         var routedKey = e.Key == Key.System ? e.SystemKey : e.Key;
@@ -1830,8 +1831,22 @@ public partial class LinePanel : Window
         PlaceholderText.Visibility = string.IsNullOrEmpty(QueryBox.Text) ? Visibility.Visible : Visibility.Collapsed;
         if (!_imeCompositionActive)
         {
-            _line.Query = QueryBox.Text;
+            QueueQuerySync();
         }
+    }
+
+    private void QueueQuerySync()
+    {
+        if (_querySyncQueued) return;
+        _querySyncQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            _querySyncQueued = false;
+            if (!_imeCompositionActive)
+            {
+                _line.Query = QueryBox.Text;
+            }
+        }));
     }
 
     private void QueryBox_PreviewTextInputStart(object sender, TextCompositionEventArgs e)
@@ -1847,7 +1862,7 @@ public partial class LinePanel : Window
     private void QueryBox_PreviewTextInput(object sender, TextCompositionEventArgs e)
     {
         _imeCompositionActive = false;
-        _line.Query = QueryBox.Text;
+        QueueQuerySync();
     }
 
     private void NoticeBanner_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

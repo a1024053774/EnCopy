@@ -42,5 +42,6 @@ T-092 第二轮真机验证发现：在搜索框用微软拼音输入 `ceshi` �
   - Space 提交 `测试` 后约一秒内正确显示 `1 of 1`。
   - Esc 取消组合后恢复空搜索，绳不关闭。
   - 证据：`evidence/T-098/retest/03-ime-composition-uncommitted.png`、`05-committed-chinese-search.png`、`06-escape-cancelled-composition.png`、`observations.txt`；录屏 `C:\Users\Administrator\screencasts\rec-2e2504e7-dde2-484c-9ba1-776c3b836f99\rec-2e2504e7-dde2-484c-9ba1-776c3b836f99-edited.mp4`。
+- Review 修复后真机复查：组合事件/TextChanged 顺序可能让首个字母先进入查询；现把查询同步合并到 dispatcher，并把 WPF 组合状态纳入按键路由。已选中文卡片在输入 `ceshi`、Esc 取消并等待 2 秒后仍保持选中；提交 `测试` 和 ASCII 搜索正常（`evidence/T-098/check-reviewfix3.log`、`evidence/T-098/reviewfix3/03-composition-before-escape.png`、`05-after-escape-stable.png`、录屏 `rec-216e5ed1-3b09-4392-996a-6130db49fec5-edited.mp4`）。
 
-提交号：`b1d192b`。
+提交号：`b1d192b` 及 review 修复提交。
