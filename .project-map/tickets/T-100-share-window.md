@@ -33,4 +33,4 @@ T-092 媒体/交互真机验证发现：绳子卡片右键选择 `Share…` 后�
 - 修复：`WindowsShareService.IsSupported` 读取 `ProductType`，`ServerNT`/`LanmanNT` 返回 false；`LinePanel` 仅在不支持时隐藏 Share 菜单项。工作站 `WinNT` 行为不变。
 - 真机验证：Windows Server 2022 (`ProductType=ServerNT`) 私有图片右键菜单中 `Share…` 消失，`Quick Look`/`Markup`/`Show in Explorer`/`Hold`/`Pin`/`Save to Desktop` 等相邻项仍在（`evidence/T-100/server-menu/02-context-menu-no-share.png`）。
 - 检查：`powershell -ExecutionPolicy Bypass -File windows/scripts/check.ps1` 结果见 `evidence/T-100-check-final.log`。
-- 提交：待填。
+- 提交：1cf9e1d fix(T-100): 隐藏 Server 上不可用共享入口。
