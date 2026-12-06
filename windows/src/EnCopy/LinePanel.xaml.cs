@@ -1328,7 +1328,7 @@ public partial class LinePanel : Window
                 gesture: LineActionGesture(LineAction.Hold));
         }
 
-        if (_shareService is not null)
+        if (_shareService is not null && WindowsShareService.IsSupported)
         {
             menu.Items.Add(new Separator());
             AddMenuItem(menu, Localization.L("Share…"), () =>
