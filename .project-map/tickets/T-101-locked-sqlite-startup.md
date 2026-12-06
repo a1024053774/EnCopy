@@ -24,4 +24,4 @@ T-092 install/database 真机验证发现：开发版 `History.sqlite` 被 `File
 
 ## Resolution
 
-已完成：启动构造 History 时捕获 SqliteException/IOException/UnauthorizedAccessException，显示本地化错误对话框，包含数据库路径、恢复方法和底层错误；用户确认后干净退出。check.ps1 PASS（evidence/T-101-check.log），真机锁定数据库验证 PASS（evidence/T-101/locked-db/03-locked-db-dialog-visible.png），解锁后正常进入引导。提交：待填。
+已完成：启动构造 History 时捕获 SqliteException/IOException/UnauthorizedAccessException，显示本地化错误对话框，包含数据库路径、恢复方法和底层错误；用户确认后干净退出。check.ps1 PASS（evidence/T-101-check.log），真机锁定数据库验证 PASS（evidence/T-101/locked-db/03-locked-db-dialog-visible.png），解锁后正常进入引导。提交：735dbe5 fix(T-101): 明确报告历史数据库锁定。
