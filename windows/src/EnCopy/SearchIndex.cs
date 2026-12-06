@@ -432,6 +432,11 @@ public sealed class SearchIndex : IDisposable
                 continue;
             }
 
+            if (entry.OcrIndexed && entry.Shrunk)
+            {
+                continue;
+            }
+
             if (!entry.OcrIndexed || !HasCurrentCacheFingerprint(entry.FullPath))
             {
                 Enqueue(entry.FullPath);

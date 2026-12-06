@@ -96,8 +96,8 @@ public partial class App : Application
             onImageIndexed: _ => Dispatcher.BeginInvoke(
                 DispatcherPriority.Background,
                 new Action(() => _line?.RefreshAfterIndexUpdate())));
-        RunRetentionIfDue();
         _searchIndex.ScanUnindexedImages();
+        RunRetentionIfDue();
 
         void MarkupSaved(string path)
         {
@@ -241,8 +241,8 @@ public partial class App : Application
             // 用户正在面板中挑选时暂不抽走脚下的卡片（对齐 AppDelegate.swift:100）
             if (_panel is { IsSummoned: true }) return;
             _line?.ClearExpired();
-            RunRetentionIfDue();
             _searchIndex?.ScanUnindexedImages();
+            RunRetentionIfDue();
         };
         _expiryTimer.Start();
 

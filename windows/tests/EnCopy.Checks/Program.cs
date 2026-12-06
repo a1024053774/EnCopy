@@ -3048,7 +3048,7 @@ public static class Program
             scriptedBackend.SetLanguages(["en-US", "zh-Hans-CN"]);
             using (var idxZh = new SearchIndex(history, backend: scriptedBackend, cachePath: cacheFile))
             {
-                idxZh.Enqueue(retryImgPath);
+                idxZh.ScanUnindexedImages();
                 idxZh.FlushAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
                 Check(history.OcrWordsOf(retryImgPath) == "ZH_UPGRADED_WORDS",
                     $"Installing zh-Hans-CN must invalidate en-only cache and re-index original image, got '{history.OcrWordsOf(retryImgPath)}'");
