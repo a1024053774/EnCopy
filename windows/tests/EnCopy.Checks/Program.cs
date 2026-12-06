@@ -2920,6 +2920,19 @@ public static class Program
             Check(searchIndex.BackendRecognitionCount == 2,
                 $"Expected cached image to skip duplicate OCR, got {searchIndex.BackendRecognitionCount}");
 
+            // 周期扫描先用轻量缓存指纹过滤：已识字且未修改的图片不进 OCR worker
+            searchIndex.ScanUnindexedImages();
+            searchIndex.FlushAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            Check(searchIndex.BackendRecognitionCount == 2,
+                $"Expected scan to skip OCR-indexed unmodified images, got {searchIndex.BackendRecognitionCount}");
+
+            // 外部图片内容/时间戳变化后仍会被周期扫描重新识字
+            WriteTextBannerPng(extImgPath, "海边日落 POSTER77", "外部图样本");
+            searchIndex.ScanUnindexedImages();
+            searchIndex.FlushAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+            Check(searchIndex.BackendRecognitionCount == 3,
+                $"Expected scan to re-OCR modified image, got {searchIndex.BackendRecognitionCount}");
+
             // 按中文词与英文词均能搜中并标「图中文字」
             line.Query = "晾衣绳";
             Check(line.ShownItems.Any(n => string.Equals(n.FilePath, ownImgPath, StringComparison.OrdinalIgnoreCase)) &&
