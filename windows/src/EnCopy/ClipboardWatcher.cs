@@ -373,6 +373,7 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
     private const int MaxRtfBytes = 5_000_000;
     private const int MaxPngBytes = 64 * 1024 * 1024;
     private const long MaxBitmapPixels = 80_000_000;
+    private const long MaxDibBytes = MaxBitmapPixels * 4L + 1024 * 1024;
     private const int MaxRetryAttempts = 10;
     private static readonly IntPtr HwndMessage = new(-3);
 
@@ -893,7 +894,7 @@ public sealed class Win32ClipboardBackend : IClipboardBackend
     {
         if (hMem == IntPtr.Zero) return null;
         nuint rawSize = GlobalSize(hMem);
-        if (rawSize < 40 || rawSize > (nuint)MaxPngBytes) return null;
+        if (rawSize < 40 || rawSize > (nuint)MaxDibBytes) return null;
         IntPtr ptr = GlobalLock(hMem);
         if (ptr == IntPtr.Zero) return null;
         byte[] dibBytes;
