@@ -163,7 +163,7 @@ function Read-ProcessMetrics([System.Diagnostics.Process]$Process) {
     }
 }
 
-function Start-DevAndMeasure([string]$RunId) {
+function Start-DevAndMeasure([string]$RunId, [switch]$MeasureImmediately) {
     if (-not (Test-Path $devExe)) { throw "EnCopy Dev not built: $devExe" }
     $proc = Start-Process -FilePath $devExe -PassThru
     $ms = Wait-ClipboardIngest $proc $RunId 15000
@@ -171,7 +171,9 @@ function Start-DevAndMeasure([string]$RunId) {
         try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
         throw "EnCopy Dev did not ingest the readiness clipboard probe within 15 seconds ($RunId)"
     }
-    Start-Sleep -Milliseconds 250
+    if (-not $MeasureImmediately) {
+        Start-Sleep -Milliseconds 250
+    }
     $proc.Refresh()
     return [ordered]@{ process = $proc; startupMs = $ms; metrics = (Read-ProcessMetrics $proc) }
 }
@@ -245,7 +247,7 @@ function Wait-ProcessQuiet([System.Diagnostics.Process]$Process, [int]$MinimumSe
 
 function Measure-Idle {
     Stop-DevProcesses
-    $start = Start-DevAndMeasure 'idle-start'
+    $start = Start-DevAndMeasure 'idle-start' -MeasureImmediately
     $settle = Wait-ProcessQuiet $start.process -MinimumSeconds 20 -WindowSeconds 5 -CpuMsThreshold 100 -TimeoutSeconds 180
     $before = Read-ProcessMetrics $start.process
     $ctxBefore = ContextSwitchRate
