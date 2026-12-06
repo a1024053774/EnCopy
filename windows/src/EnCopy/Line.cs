@@ -1523,6 +1523,7 @@ public sealed class Line : INotifyPropertyChanged
         var candidates = new List<string>();
         var staleToPrune = new List<string>();
         long estimatedBytes = 0;
+        var prefiltered = new List<(History.KeptEntry Item, string Full)>();
 
         foreach (var item in History.KeptEntries())
         {
@@ -1547,8 +1548,33 @@ public sealed class Line : INotifyPropertyChanged
             {
                 continue;
             }
+            prefiltered.Add((item, full));
+        }
 
-            if (!File.Exists(full) && !Directory.Exists(full))
+        var exists = new bool[prefiltered.Count];
+        var dataFileBytes = new long[prefiltered.Count];
+        void StatItem(int index)
+        {
+            var full = prefiltered[index].Full;
+            exists[index] = File.Exists(full) || Directory.Exists(full);
+            if (exists[index] && DataFolder.Contains(full) && File.Exists(full))
+            {
+                dataFileBytes[index] = Retention.SafeFileLength(full);
+            }
+        }
+        if (prefiltered.Count >= 256)
+        {
+            Parallel.For(0, prefiltered.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) }, StatItem);
+        }
+        else
+        {
+            for (int i = 0; i < prefiltered.Count; i++) StatItem(i);
+        }
+
+        for (int i = 0; i < prefiltered.Count; i++)
+        {
+            var (item, full) = prefiltered[i];
+            if (!exists[i])
             {
                 staleToPrune.Add(full);
                 continue;
@@ -1565,10 +1591,7 @@ public sealed class Line : INotifyPropertyChanged
             }
 
             candidates.Add(full);
-            if (DataFolder.Contains(full) && File.Exists(full))
-            {
-                estimatedBytes += Retention.SafeFileLength(full);
-            }
+            estimatedBytes += dataFileBytes[i];
         }
 
         foreach (var stale in staleToPrune)
