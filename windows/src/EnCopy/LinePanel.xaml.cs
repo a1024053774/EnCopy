@@ -241,6 +241,7 @@ public partial class LinePanel : Window
     private bool _showBasketHandle = true;
     private bool _isDraggingOut;
     private int _openContextMenus;
+    private bool _imeCompositionActive;
     private DateTime _lastKeyUtc = DateTime.MinValue;
     private DateTime _lastDeactivatedUtc = DateTime.MinValue;
     private string? _conflictNotice;
@@ -427,6 +428,9 @@ public partial class LinePanel : Window
         };
 
         QueryBox.PreviewKeyDown += QueryBox_PreviewKeyDown;
+        TextCompositionManager.AddPreviewTextInputStartHandler(QueryBox, QueryBox_PreviewTextInputStart);
+        TextCompositionManager.AddPreviewTextInputUpdateHandler(QueryBox, QueryBox_PreviewTextInputUpdate);
+        TextCompositionManager.AddPreviewTextInputHandler(QueryBox, QueryBox_PreviewTextInput);
         PreviewKeyDown += LinePanel_PreviewKeyDown;
         PreviewMouseWheel += LinePanel_PreviewMouseWheel;
         SourceInitialized += (_, _) =>
@@ -1824,6 +1828,25 @@ public partial class LinePanel : Window
     {
         _lastKeyUtc = DateTime.UtcNow;
         PlaceholderText.Visibility = string.IsNullOrEmpty(QueryBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+        if (!_imeCompositionActive)
+        {
+            _line.Query = QueryBox.Text;
+        }
+    }
+
+    private void QueryBox_PreviewTextInputStart(object sender, TextCompositionEventArgs e)
+    {
+        _imeCompositionActive = true;
+    }
+
+    private void QueryBox_PreviewTextInputUpdate(object sender, TextCompositionEventArgs e)
+    {
+        _imeCompositionActive = !string.IsNullOrEmpty(e.TextComposition.CompositionText);
+    }
+
+    private void QueryBox_PreviewTextInput(object sender, TextCompositionEventArgs e)
+    {
+        _imeCompositionActive = false;
         _line.Query = QueryBox.Text;
     }
 
