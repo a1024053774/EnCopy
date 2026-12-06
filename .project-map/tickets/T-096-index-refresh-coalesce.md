@@ -54,4 +54,4 @@ powershell -ExecutionPolicy Bypass -File evidence/tools/measure-index-refresh.ps
 | 优化后 | 4671.875 ms |
 | 优化后复测 | 6093.750 ms |
 
-隐藏批量索引 CPU 降低约 77%–83%，远超复测噪声。实现提交：待填。
+隐藏批量索引 CPU 降低约 77%–83%，远超复测噪声。实现提交：`4d25366`。
