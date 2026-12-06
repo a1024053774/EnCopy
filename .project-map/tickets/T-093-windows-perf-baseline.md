@@ -47,4 +47,5 @@ supersedes:
 - 代理测量说明：启动时间量的是进程启动到开发版吞入剪贴板就绪探针，不等同于用户按下 Alt+C 后的像素出现时间；脚本只做不用按键的测量。交互测量在 T-092 用 `evidence/tools/` 辅助工具补。
 - 检查：`powershell -ExecutionPolicy Bypass -File windows/scripts/check.ps1` 最后一行 `[check] PASS`，日志 `evidence/T-093/check-final.log`。
 - 测量结论：隐藏闲置 CPU 是第一优化目标；短查询和单字符查询随历史规模接近线性增长，是第二优化目标；保留策略和 8K 图片吞入已有明确基线但优先级低于前两项。
-- 实现提交待填。
+- 实现提交 `57789b7`。
+
