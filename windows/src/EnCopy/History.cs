@@ -1304,15 +1304,20 @@ public sealed class History : IDisposable
         cmd.CommandText = "SELECT path FROM item WHERE path_key = @pathKey";
         cmd.Parameters.AddWithValue("@pathKey", StoredPathKey(desired));
         using var reader = cmd.ExecuteReader();
+        string? caseInsensitiveMatch = null;
         while (reader.Read())
         {
             var stored = reader.GetString(0);
-            if (string.Equals(stored, desired, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(stored, desired, StringComparison.Ordinal))
             {
                 return stored;
             }
+            if (caseInsensitiveMatch is null && string.Equals(stored, desired, StringComparison.OrdinalIgnoreCase))
+            {
+                caseInsensitiveMatch = stored;
+            }
         }
-        return null;
+        return caseInsensitiveMatch;
     }
 
     private void EnsurePathKeys()

@@ -2487,6 +2487,35 @@ public static class Program
         Check(!history.Remove(Path.Combine(DataFolder.NotesFolder, "never-recorded.txt.tmp")),
             "Removing a watcher temporary path that was never recorded must report no history row removed");
 
+        string caseLowerImagePath = @"C:\EnCopyCaseProbe\image.png";
+        string caseUpperImagePath = @"C:\EnCopyCaseProbe\IMAGE.PNG";
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={DataFolder.HistoryDatabasePath}"))
+        {
+            db.Open();
+            using var insert = db.CreateCommand();
+            insert.CommandText = """
+                INSERT INTO item (path, hash, modified, used, path_key) VALUES
+                (@lower, @lowerHash, 0, 0, @pathKey),
+                (@upper, @upperHash, 0, 0, @pathKey)
+                """;
+            insert.Parameters.AddWithValue("@lower", caseLowerImagePath);
+            insert.Parameters.AddWithValue("@upper", caseUpperImagePath);
+            insert.Parameters.AddWithValue("@lowerHash", new byte[] { 1 });
+            insert.Parameters.AddWithValue("@upperHash", new byte[] { 2 });
+            insert.Parameters.AddWithValue("@pathKey", caseLowerImagePath.ToUpperInvariant());
+            insert.ExecuteNonQuery();
+        }
+        Check(history.Contains(caseLowerImagePath) && history.Contains(caseUpperImagePath),
+            "Case-sensitive history probe rows must both be present");
+        Check(history.Remove(caseUpperImagePath),
+            "Removing one case variant must remove its exact history row");
+        Check(history.Contains(caseLowerImagePath),
+            "Removing one case variant must keep the other variant's history row");
+        Check(!history.Contains(caseUpperImagePath),
+            "Removing one case variant must not keep the removed exact row");
+        Check(history.Remove(caseLowerImagePath),
+            "Case-sensitive history probe cleanup must remove the remaining exact row");
+
         var mdBefore = line.ShownItems.First(n => string.Equals(n.FilePath, mdPath, StringComparison.OrdinalIgnoreCase));
         var codeBefore = line.ShownItems.First(n => string.Equals(n.FilePath, codePath, StringComparison.OrdinalIgnoreCase));
         line.PickCard(mdBefore, extendSelection: false);
