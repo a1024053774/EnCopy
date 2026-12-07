@@ -17,7 +17,10 @@ enum FullScreen {
     /// or a presentation should not get a clothesline across the top.
     static var showLineOver: Bool {
         get { UserDefaults.standard.bool(forKey: "showOverFullScreen") }
-        set { UserDefaults.standard.set(newValue, forKey: "showOverFullScreen") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "showOverFullScreen")
+            MouseConfiguration.version += 1
+        }
     }
 
     /// True when the line should keep away from the given screen.

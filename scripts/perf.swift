@@ -16,9 +16,12 @@ enum Inbox { static var folder: URL! }
 @MainActor func row(_ name: String, _ n: Int = 7, _ body: () -> Void) {
     let r = ms(n, body); print(String(format: "%@\t%.1f\t%.1f", name, r.0, r.1)); fflush(stdout)
 }
-func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r)
+func cpu(children: Bool = false) -> Double {
+    var r = rusage(); getrusage(children ? RUSAGE_CHILDREN : RUSAGE_SELF, &r)
     func s(_ t: timeval) -> Double { Double(t.tv_sec) + Double(t.tv_usec) / 1e6 }
-    return s(r.ru_utime) + s(r.ru_stime) }
+    return s(r.ru_utime) + s(r.ru_stime)
+}
+func totalCPU() -> Double { cpu() + cpu(children: true) }
 @MainActor func pump(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
 
 nonisolated(unsafe) var dump: [String] = []
@@ -45,6 +48,23 @@ func noisyPNG(_ width: Int, _ height: Int) throws -> Data {
     CGImageDestinationAddImage(output, context.makeImage()!, nil)
     guard CGImageDestinationFinalize(output) else { throw NSError(domain: "perf", code: 1) }
     return data as Data
+}
+
+func textPNG(_ text: String, width: Int = 640, height: Int = 180) throws -> Data {
+    let image = NSImage(size: NSSize(width: width, height: height))
+    image.lockFocus()
+    NSColor.white.setFill()
+    NSRect(x: 0, y: 0, width: width, height: height).fill()
+    let attributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.monospacedSystemFont(ofSize: 34, weight: .bold),
+        .foregroundColor: NSColor.black,
+    ]
+    NSAttributedString(string: text, attributes: attributes).draw(at: NSPoint(x: 24, y: height / 2 - 24))
+    image.unlockFocus()
+    guard let tiff = image.tiffRepresentation,
+          let bitmap = NSBitmapImageRep(data: tiff),
+          let data = bitmap.representation(using: .png, properties: [:]) else { throw NSError(domain: "perf", code: 2) }
+    return data
 }
 
 func randomPNG(_ width: Int, _ height: Int) throws -> Data {
@@ -91,6 +111,7 @@ func randomPNG(_ width: Int, _ height: Int) throws -> Data {
 
 @main struct Bench {
     @MainActor static func main() {
+        if ImageTextRecognition.runChildIfNeeded(CommandLine.arguments) { exit(0) }
         _ = NSApplication.shared; NSApp.setActivationPolicy(.accessory)
         let args = CommandLine.arguments
         precondition(ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"].map { DataFolder.url.path.contains("/" + URL(fileURLWithPath: $0).lastPathComponent + "/Library/") } ?? false, "not isolated: \(DataFolder.url.path)")
@@ -118,6 +139,66 @@ func randomPNG(_ width: Int, _ height: Int) throws -> Data {
             row("cleanup preview, >30 days + text", 3) { _ = f.candidates(history: h, onLine: [], isKeptImage: { _ in false }) }
             for k in [nil, Line.Kind.text, .link] { for t in ["", "发票"] { var g = CleanupFilter(); g.olderThanDays = 30; g.kind = k; g.text = t
                 dump.append("cleanup " + g.candidates(history: h, onLine: [], isKeptImage: { _ in false }).map(\.path).joined(separator: "\n")) } }
+        case "backfill":
+            let n = args.count > 2 ? Int(args[2])! : 1000
+            let folder = Inbox.folder!
+            try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var modified: [URL: Date] = [:]
+            for i in 0..<n {
+                let url = folder.appendingPathComponent(String(format: "Backfill %04d.png", i))
+                try! textPNG(String(format: "BACKFILL ITEM %04d", i)).write(to: url)
+                let date = Date().addingTimeInterval(-Double(n - i))
+                try! FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+                modified[url] = date
+            }
+            let historyFile = DataFolder.url.appendingPathComponent("History.sqlite")
+            var db: OpaquePointer?; sqlite3_open(historyFile.path, &db)
+            sqlite3_exec(db, "CREATE TABLE item (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, hash BLOB NOT NULL, modified REAL NOT NULL, used REAL NOT NULL)", nil, nil, nil)
+            sqlite3_exec(db, "CREATE VIRTUAL TABLE item_text USING fts5(text, tokenize='trigram')", nil, nil, nil)
+            var ins: OpaquePointer?
+            sqlite3_prepare_v2(db, "INSERT INTO item (id,path,hash,modified,used) VALUES (?,?,?,?,?)", -1, &ins, nil)
+            let T = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+            let base = DataFolder.url.standardizedFileURL.path + "/"
+            for (i, url) in modified.keys.sorted(by: { $0.path < $1.path }).enumerated() {
+                let rel = String(url.standardizedFileURL.path.dropFirst(base.count))
+                let stamp = modified[url]!.timeIntervalSince1970
+                var hash = UInt64(i + 1)
+                sqlite3_bind_int64(ins, 1, Int64(i + 1)); sqlite3_bind_text(ins, 2, rel, -1, T)
+                sqlite3_bind_blob(ins, 3, &hash, 8, T); sqlite3_bind_double(ins, 4, stamp); sqlite3_bind_double(ins, 5, stamp)
+                sqlite3_step(ins); sqlite3_reset(ins)
+            }
+            sqlite3_finalize(ins); sqlite3_close(db)
+
+            let h = History()
+            precondition(h.unreadImages().count == n, "backfill fixture did not leave every old image unread")
+            let process = ImageTextProcess()
+            let lock = NSLock()
+            var active = 0, mostActive = 0
+            let reader = SearchIndex(recognizeImage: { url in
+                lock.lock(); active += 1; mostActive = max(mostActive, active); lock.unlock()
+                defer { lock.lock(); active -= 1; lock.unlock() }
+                return process.recognize(url)
+            }, cancelRecognition: { process.cancel() })
+            let line = Line(pasteboard: pb, desktop: DataFolder.url, history: h, search: reader)
+            var mainTicks = 0
+            func beat() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    MainActor.assumeIsolated {
+                        mainTicks += 1
+                        beat()
+                    }
+                }
+            }
+            beat()
+            let start = DispatchTime.now().uptimeNanoseconds
+            let cpuStart = totalCPU()
+            line.recognizeHistoryImages()
+            let deadline = Date().addingTimeInterval(7200)
+            while !h.unreadImages().isEmpty, Date() < deadline { pump(0.1) }
+            let wall = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9
+            let usedCPU = totalCPU() - cpuStart
+            print(String(format: "backfill %d old images: wall %.1f s, total cpu %.1f s, concurrent recognizers %d, unread %d", n, wall, usedCPU, mostActive, h.unreadImages().count))
+            print(String(format: "main thread timer: %d of about %d half-second ticks", mainTicks, Int(wall * 2)))
         case "idle":
             // The line down for a moment, then tucked away as AppDelegate does it.
             UserDefaults.standard.set(args[2], forKey: "theme")

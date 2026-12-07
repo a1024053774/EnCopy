@@ -7,13 +7,16 @@ cd "$(dirname "$0")/.."
 source scripts/swift-sdk.sh
 
 if [ $# -lt 1 ]; then
-    echo "usage: scripts/perf.sh db <1000|10000|50000> | idle <theme> | idle-all | tick <none|every|skip-still> | hotspots" >&2
+    echo "usage: scripts/perf.sh db <1000|10000|50000> | backfill [count] | idle <theme> | idle-all | tick <none|every|skip-still> | hotspots" >&2
     exit 2
 fi
 MODE="$1"
 case "$MODE" in
     db)
         [ $# -eq 2 ] || { echo "usage: scripts/perf.sh db <count>" >&2; exit 2; }
+        ;;
+    backfill)
+        [ $# -le 2 ] || { echo "usage: scripts/perf.sh backfill [count]" >&2; exit 2; }
         ;;
     idle)
         [ $# -eq 2 ] || { echo "usage: scripts/perf.sh idle <theme>" >&2; exit 2; }
