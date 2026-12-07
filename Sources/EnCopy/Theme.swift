@@ -343,6 +343,7 @@ struct ThemeRopeStroke: View {
     let theme: Theme
     let curve: RopeCurve
     let scheme: ColorScheme
+    var active = true
 
     var body: some View {
         switch theme {
@@ -375,7 +376,7 @@ struct ThemeRopeStroke: View {
                 curve.stroke(Color.black.opacity(0.25), lineWidth: 5).offset(y: 1.5).blur(radius: 1.5)
                 curve.stroke(Color(red: 0.05, green: 0.30, blue: 0.15), lineWidth: 4.5)
                 curve.stroke(Color(red: 0.20, green: 0.58, blue: 0.30), style: StrokeStyle(lineWidth: 4.5, lineCap: .round, dash: [5, 7]))
-                FairyLights(curve: curve)
+                FairyLights(curve: curve, active: active)
             }
         }
     }
@@ -383,9 +384,12 @@ struct ThemeRopeStroke: View {
 
 /// Small coloured bulbs strung along the Christmas rope. They glow in turn,
 /// slowly; with Reduce Motion they stay lit and still.
-private struct FairyLights: View {
+struct FairyLights: View {
     let curve: RopeCurve
+    var active = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func animates(active: Bool, reduceMotion: Bool) -> Bool { active && !reduceMotion }
 
     private static let colors: [Color] = [
         Color(red: 1.0, green: 0.25, blue: 0.25), Color(red: 1.0, green: 0.82, blue: 0.2),
@@ -393,7 +397,7 @@ private struct FairyLights: View {
     ]
 
     var body: some View {
-        if reduceMotion {
+        if !Self.animates(active: active, reduceMotion: reduceMotion) {
             bulbs(phase: nil)
         } else {
             TimelineView(.periodic(from: .now, by: 0.8)) { context in
