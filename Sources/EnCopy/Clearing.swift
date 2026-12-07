@@ -37,7 +37,9 @@ final class Clearing {
         let dir = folder.appendingPathComponent(id, isDirectory: true)
         let fm = FileManager.default
         let kept = Dictionary(history.kept().map { ($0.url.standardizedFileURL.path, $0) }, uniquingKeysWith: { a, _ in a })
+        let wordsByPath = history.keptWords()
         var entries: [Entry] = []
+        var moved: [URL] = []
         for url in urls {
             guard let path = history.relative(url) else { continue }
             // Already gone, deleted in Finder say: only its row is left to clear.
@@ -47,23 +49,28 @@ final class Clearing {
                 try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let info = kept[url.standardizedFileURL.path]
                 let entry = Entry(path: path, used: (info?.used ?? now).timeIntervalSince1970, app: info?.app,
-                                  words: isText(url) ? nil : history.words(of: url), shrunk: info?.shrunk ?? false)
+                                  words: isText(url) ? nil : (wordsByPath[url.standardizedFileURL.path] ?? history.words(of: url)), shrunk: info?.shrunk ?? false)
                 try fm.moveItem(at: url, to: target)
-                history.remove(url)
                 entries.append(entry)
+                moved.append(url)
             } catch {
                 log.error("Could not clear \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
             }
         }
         guard !entries.isEmpty else { try? fm.removeItem(at: dir); return nil }
         let batch = Batch(id: id, date: now, reason: reason, entries: entries)
+        var written = false
         do {
+            // The manifest first, then the row deletes: a failure in between
+            // leaves a row as well as the moved file, never neither.
             try JSONEncoder().encode(batch).write(to: dir.appendingPathComponent("batch.json"), options: .atomic)
             try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+            written = true
         } catch {
             log.error("Could not write a cleared batch: \(error.localizedDescription, privacy: .public)")
         }
-        return batch
+        if written { history.remove(moved) }
+        return written ? batch : nil
     }
 
     /// Every batch still kept, newest first.
