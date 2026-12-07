@@ -135,8 +135,8 @@ public static class Program
         using var itemCmd = db.CreateCommand();
         itemCmd.Transaction = tx;
         itemCmd.CommandText = """
-            INSERT INTO item (path, hash, modified, used, app, ttl, shrunk, ocr_text)
-            VALUES (@path, @hash, @mod, @used, @app, NULL, 0, @ocr);
+            INSERT INTO item (path, hash, modified, used, app, ttl, shrunk, ocr_text, path_key)
+            VALUES (@path, @hash, @mod, @used, @app, NULL, 0, @ocr, @pathKey);
             SELECT last_insert_rowid();
             """;
         var pPath = itemCmd.Parameters.Add("@path", SqliteType.Text);
@@ -145,6 +145,7 @@ public static class Program
         var pUsed = itemCmd.Parameters.Add("@used", SqliteType.Real);
         var pApp = itemCmd.Parameters.Add("@app", SqliteType.Text);
         var pOcr = itemCmd.Parameters.Add("@ocr", SqliteType.Text);
+        var pPathKey = itemCmd.Parameters.Add("@pathKey", SqliteType.Text);
 
         using var ftsCmd = db.CreateCommand();
         ftsCmd.Transaction = tx;
@@ -211,6 +212,7 @@ public static class Program
             double modifiedSec = new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeMilliseconds() / 1000.0;
             string storedPath = Path.GetRelativePath(root, path).Replace('\\', '/');
             pPath.Value = storedPath;
+            pPathKey.Value = storedPath.ToUpperInvariant();
             pHash.Value = hash;
             pMod.Value = modifiedSec;
             pUsed.Value = usedSec;

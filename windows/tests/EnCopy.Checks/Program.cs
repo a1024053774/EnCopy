@@ -390,6 +390,15 @@ public static class Program
         var unlimited = history.Search(SearchText.Words("NeedleT102XYZ"), [paths[0]], limit: int.MaxValue);
         Check(unlimited.Basket.Count == 2 && unlimited.BasketTotal == 2 && unlimited.OnLine.Count == 1,
             "Unlimited search scans once and counts only existing basket rows");
+
+        var casePath = Path.Combine(notesDir, "t102-case-dup.txt");
+        var caseVariant = Path.Combine(notesDir, "T102-CASE-DUP.TXT");
+        File.WriteAllText(casePath, "NeedleT102CASE", new UTF8Encoding(false));
+        history.Record(casePath, "NeedleT102CASE", baseUtc.AddMinutes(30));
+        history.Record(caseVariant, "NeedleT102CASE", baseUtc.AddMinutes(29));
+        var caseMatches = history.Search(SearchText.Words("NeedleT102CASE"), [caseVariant], limit: 10);
+        Check(caseMatches.Basket.Count == 0 && caseMatches.BasketTotal == 0 && caseMatches.OnLine.Count == 1,
+            "Search excludes every case-variant row of an on-line path");
     }
 
     private static void TestKeyboardAndImeRouting()
