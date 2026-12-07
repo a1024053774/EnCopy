@@ -18,10 +18,10 @@ T-092 install/database 真机验证发现：开发版 `History.sqlite` 被 `File
 
 ## Acceptance
 
-- [ ] `windows/scripts/check.ps1` 全套检查通过，并新增/保留回归断言。
+- [x] `windows/scripts/check.ps1` 全套检查通过，并新增/保留回归断言。
 - [x] 真机复查锁定数据库启动有明确用户可见错误，不静默退出；解锁后正常启动。
 - [x] Resolution 记录命令、结果、证据文件和提交号。
 
 ## Resolution
 
-已完成：启动构造 History 时捕获 SqliteException/IOException/UnauthorizedAccessException，显示本地化错误对话框，包含数据库路径、恢复方法和底层错误；用户确认后干净退出。check.ps1 PASS（evidence/T-101-check.log），真机锁定数据库验证 PASS（evidence/T-101/locked-db/03-locked-db-dialog-visible.png），解锁后正常进入引导。提交：735dbe5 fix(T-101): 明确报告历史数据库锁定。
+已完成：启动构造 History 时捕获 SqliteException/IOException/UnauthorizedAccessException，显示本地化错误对话框，包含数据库路径、恢复方法和底层错误；用户确认后干净退出。检查：修复提交 `735dbe5` 上运行 `powershell -ExecutionPolicy Bypass -File windows/scripts/check.ps1`，结果 PASS（`evidence/T-101-check.log`）；最终集成分支 `18af815` 的合并回归检查也 PASS（`evidence/merge-regression-check.log`）。真机锁定数据库验证 PASS（evidence/T-101/locked-db/03-locked-db-dialog-visible.png），解锁后正常进入引导。提交：735dbe5 fix(T-101): 明确报告历史数据库锁定。
