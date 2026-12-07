@@ -580,9 +580,15 @@ final class History {
 
     // MARK: SQLite
 
+    /// Bumped by every successful write, so cached views of the history know
+    /// when their rows and words are stale.
+    private(set) var revision = 0
+
     private func attempt(_ what: String, _ work: () throws -> Void) {
-        do { try work() }
-        catch { log.error("History \(what, privacy: .public) failed: \(error.localizedDescription, privacy: .public)") }
+        do {
+            try work()
+            revision += 1
+        } catch { log.error("History \(what, privacy: .public) failed: \(error.localizedDescription, privacy: .public)") }
     }
 
     private func transaction(_ body: () throws -> Void) throws {
