@@ -1150,6 +1150,9 @@ struct CheckFailed: Error { let message: String }
         try check(samePaths(copiedURLs, [pdf]) && pasteboard.data(forType: .png) == nil, "Copying it back gives the file, with no picture")
         watcher.check()
         try check(files.items.count == 1, "Copying it from the line does not hang it a second time")
+        let kept = history.kept()
+        try check(kept.count == 1 && kept[0].path == kept[0].url.standardizedFileURL.path,
+                  "A kept history row carries the same full path string its URL standardizes to")
         files.kindFilter = .file
         try check(files.shown.map(\.url) == [list], "Tab's file filter shows it")
         files.kindFilter = nil
@@ -1159,6 +1162,7 @@ struct CheckFailed: Error { let message: String }
         pasteboard.clearContents(); pasteboard.writeObjects([docs as NSURL]); watcher.check()
         try check(files.liveCount == 0, "With files turned off, a copied file does not hang")
         ClipboardWatcher.filesEnabled = true
+        try check(Note.linkDetector != nil, "One shared detector recognizes links")
     }
 
     /// T-030: EnCopy's own pictures fall into the basket instead of the

@@ -258,6 +258,7 @@ final class History {
 
     /// One kept item, as the retention rules see it.
     struct Kept {
+        let path: String
         let url: URL
         let used: Date
         let shrunk: Bool
@@ -272,7 +273,7 @@ final class History {
         while sqlite3_step(stmt) == SQLITE_ROW {
             guard let path = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }) else { continue }
             let app = sqlite3_column_text(stmt, 3).map { String(cString: $0) }
-            out.append(Kept(url: absoluteURL(path), used: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1)),
+            out.append(Kept(path: Self.root + path, url: absoluteURL(path), used: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1)),
                             shrunk: sqlite3_column_int(stmt, 2) != 0, app: app))
         }
         return out
@@ -289,7 +290,7 @@ final class History {
         var out: [String: String] = [:]
         while sqlite3_step(stmt) == SQLITE_ROW {
             guard let path = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }) else { continue }
-            out[absoluteURL(path).standardizedFileURL.path] = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? ""
+            out[Self.root + path] = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? ""
         }
         return out
     }
@@ -504,18 +505,18 @@ final class History {
             while step == SQLITE_ROW {
                 if let cString = sqlite3_column_text(stmt, 0) {
                     let path = String(cString: cString)
-                    let url = absoluteURL(path)
-                    if let passed = onLineByPath[url.standardizedFileURL.path] {
+                    let full = Self.root + path
+                    if let passed = onLineByPath[full] {
                         found.onLine.insert(passed)
                     } else if let accept,
-                              !accept(url, sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? "") {
+                              !accept(absoluteURL(path), sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? "") {
                         // Not of the kind asked for: neither shown nor counted.
                     } else if found.basket.count < limit {
                         // Only a row about to be appended is checked: its
                         // file may be gone. The rest are counted as they are.
-                        if FileManager.default.fileExists(atPath: url.path) {
+                        if access(full, F_OK) == 0 {
                             found.basketTotal += 1
-                            found.basket.append(url)
+                            found.basket.append(absoluteURL(path))
                         } else {
                             stale.append(path)
                         }
@@ -552,7 +553,8 @@ final class History {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// `Notes/Text ….txt`, relative to the data folder.
+    static let root = DataFolder.url.standardizedFileURL.path + "/"
+
     private func relativePath(_ url: URL) -> String? {
         let base = DataFolder.url.standardizedFileURL.path
         let path = url.standardizedFileURL.path
@@ -561,7 +563,7 @@ final class History {
     }
 
     private func absoluteURL(_ path: String) -> URL {
-        path.split(separator: "/").reduce(DataFolder.url) { $0.appendingPathComponent(String($1)) }
+        URL(fileURLWithPath: Self.root + path, isDirectory: false)
     }
 
     private func row(path: String) -> Row? {

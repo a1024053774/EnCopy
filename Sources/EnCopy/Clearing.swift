@@ -294,25 +294,26 @@ struct CleanupFilter: Equatable {
         let words = SearchIndex.words(text)
         // The words through the full-text index, once, not row by row (review #15).
         let matching: Set<String>? = words.isEmpty ? nil
-            : Set(history.search(words, onLine: [], limit: max(1, history.count)).basket.map { $0.standardizedFileURL.path })
+            : Set(history.search(words, onLine: [], limit: max(1, history.count)).basket.map { $0.path })
+        let texts = kind == nil ? [:] : history.keptWords()
         let picked = history.kept().filter { item in
-            guard !onLine.contains(item.url.standardizedFileURL.path) else { return false }
+            guard !onLine.contains(item.path) else { return false }
             if let days = olderThanDays, now.timeIntervalSince(item.used) <= days * 86400 { return false }
             if let app, item.app != app { return false }
             if let kind {
                 // Text or link from the words kept, not by reading each note (review 2, on #15).
-                let actual: Line.Kind = isText(item.url) ? (Note.isLink(item.url, words: history.words(of: item.url)) ? .link : .text)
+                let actual: Line.Kind = isText(item.url) ? (Note.isLink(item.url, words: texts[item.path]) ? .link : .text)
                     : isKeptImage(item.url) ? .image : .file
                 if actual != kind { return false }
             }
-            if let matching, !matching.contains(item.url.standardizedFileURL.path) { return false }
+            if let matching, !matching.contains(item.path) { return false }
             return true
         }
         // What is gone from the disk is not listed as going to Recently
         // Cleared; its row goes now (review 2, on #13).
         var present: [History.Kept] = []
         for item in picked {
-            if FileManager.default.fileExists(atPath: item.url.path) { present.append(item) } else { history.remove(item.url) }
+            if access(item.path, F_OK) == 0 { present.append(item) } else { history.remove(item.url) }
         }
         return present.sorted { $0.used > $1.used }.map(\.url)
     }
