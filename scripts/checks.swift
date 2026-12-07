@@ -405,6 +405,7 @@ struct CheckFailed: Error { let message: String }
         try checkFiles()
         try checkImagesInBasket()
         try checkOCRProcess()
+        try checkFirstOCRTimeout()
         try checkLargeTIFF()
         try checkHiddenMouseSkip()
         try checkBasketCache()
@@ -1307,7 +1308,7 @@ struct CheckFailed: Error { let message: String }
         let first = try png("OCR first.png")
         let second = try png("OCR second.png")
         let calls = NSMutableArray()
-        let hanging = SearchIndex(recognitionTimeout: 0.2, recognizeImage: { url in
+        let hanging = SearchIndex(recognitionTimeout: 0.2, firstRecognitionTimeout: 0.2, recognizeImage: { url in
             calls.add(url.lastPathComponent)
             if url == first {
                 while true { Thread.sleep(forTimeInterval: 1) }
@@ -1326,7 +1327,7 @@ struct CheckFailed: Error { let message: String }
         try check(speaker.recognize(first) == "child words", "A child process prints one picture's words back")
 
         let sleeper = ImageTextProcess(executable: URL(fileURLWithPath: "/bin/sh"), arguments: { _ in ["-c", "exec sleep 30"] })
-        let supervised = SearchIndex(recognitionTimeout: 0.2,
+        let supervised = SearchIndex(recognitionTimeout: 0.2, firstRecognitionTimeout: 0.2,
                                      recognizeImage: { sleeper.recognize($0) },
                                      cancelRecognition: { sleeper.cancel() })
         supervised.update([first])
@@ -1342,7 +1343,7 @@ struct CheckFailed: Error { let message: String }
 
         // Coalescing: two answers arriving together cause one published
         // refresh while the line is down.
-        let both = SearchIndex(recognitionTimeout: 1, recognizeImage: { _ in "coalesced words" }, cancelRecognition: {})
+        let both = SearchIndex(recognitionTimeout: 1, firstRecognitionTimeout: 1, recognizeImage: { _ in "coalesced words" }, cancelRecognition: {})
         let coalesced = Line(pasteboard: pasteboard, desktop: root, history: History(file: root.appendingPathComponent("ocr-coalesce.sqlite")), search: both)
         coalesced.maxItems = 100; coalesced.visibleCount = 8; coalesced.revealed = true
         pump(0.2)
@@ -1402,7 +1403,7 @@ struct CheckFailed: Error { let message: String }
         try check(history.imageReadModified(written) != nil && history.imageReadModified(older) == nil && history.imageReadModified(newer) == nil,
                   "Opening an old history marks rows that already have words as read")
         let backfillCalls = NSMutableArray()
-        let reader = SearchIndex(recognitionTimeout: 1, recognizeImage: { url in
+        let reader = SearchIndex(recognitionTimeout: 1, firstRecognitionTimeout: 1, recognizeImage: { url in
             backfillCalls.add(url.lastPathComponent)
             return "backfill " + url.lastPathComponent
         }, cancelRecognition: {})
@@ -1414,7 +1415,7 @@ struct CheckFailed: Error { let message: String }
                   && history.words(of: newer)?.contains("backfill") == true && history.words(of: older)?.contains("backfill") == true,
                   "Unread pictures in the history are caught up newest first and marked")
         let againCalls = NSMutableArray()
-        let againReader = SearchIndex(recognitionTimeout: 1, recognizeImage: { url in
+        let againReader = SearchIndex(recognitionTimeout: 1, firstRecognitionTimeout: 1, recognizeImage: { url in
             againCalls.add(url.lastPathComponent)
             return "again"
         }, cancelRecognition: {})
@@ -1424,6 +1425,40 @@ struct CheckFailed: Error { let message: String }
         pump(0.4)
         try check(againCalls.count == 0 && reopenedHistory.unreadImages().isEmpty,
                   "Starting again does not read pictures already marked as read")
+    }
+
+    /// T-117: the first real Vision read after launch gets the cold-start
+    /// timeout; later pictures keep the ordinary one. Short stand-in values
+    /// keep the check fast.
+    func checkFirstOCRTimeout() throws {
+        try check(SearchIndex.coldRecognitionTimeout == 300 && SearchIndex.defaultRecognitionTimeout == 120,
+                  "The first recognition timeout is 300 seconds, later ones 120")
+        let document = root.appendingPathComponent("Timeout manual.pdf")
+        try Data("%PDF-1.4".utf8).write(to: document)
+        let first = try png("Timeout alpha.png")
+        let second = try png("Timeout beta.png")
+        let third = try png("Timeout gamma.png")
+        let calls = NSMutableArray()
+        let cancels = NSMutableArray()
+        let started = Date()
+        let reader = SearchIndex(recognitionTimeout: 0.2, firstRecognitionTimeout: 0.6, recognizeImage: { url in
+            calls.add(url.lastPathComponent)
+            if url == third { return "zebra words" }
+            while true { Thread.sleep(forTimeInterval: 1) }
+        }, cancelRecognition: { cancels.add(Date()) })
+        reader.update([document, first, second, third])
+        for _ in 0..<80 where !reader.matches(third, SearchIndex.words("zebra")) { pump(0.05) }
+        try check(reader.matches(third, SearchIndex.words("zebra words")), "A quick third picture is read after the first two time out")
+        try check(calls.count == 3 && cancels.count == 2, "The two hanging pictures each time out once")
+        let times = cancels.map { ($0 as! Date).timeIntervalSince(started) }.sorted()
+        try check(times.count == 2 && times[0] >= 0.45 && times[0] < 1.5,
+                  "The first hanging picture waits for the longer first timeout")
+        try check(times.count == 2 && times[1] - times[0] >= 0.12 && times[1] - times[0] < 0.45,
+                  "The next hanging picture keeps the ordinary timeout")
+        try check(!calls.contains("Timeout manual.pdf"), "A file does not spend the first Vision timeout")
+        reader.update([document, first, second, third])
+        pump(0.2)
+        try check(calls.count == 3, "Pictures that timed out are not queued again during this run")
     }
 
     /// A large picture in EnCopy's folder, for shrinking.
@@ -2728,7 +2763,7 @@ struct CheckFailed: Error { let message: String }
     /// Review 2, on #4: a picture copied in Finder is found by its name and
     /// folder, as a file is; EnCopy's own screenshots only by what they show.
     func checkFinderPicturesByName() throws {
-        let never = SearchIndex(recognitionTimeout: 60, recognizeImage: { _ in
+        let never = SearchIndex(recognitionTimeout: 60, firstRecognitionTimeout: 60, recognizeImage: { _ in
             while true { Thread.sleep(forTimeInterval: 1) }
         }, cancelRecognition: {})
         let named = line(search: never)
@@ -2744,7 +2779,7 @@ struct CheckFailed: Error { let message: String }
                   "A video from Finder is found by its name and its folder")
         try check(!named.search.matches(own, SearchIndex.words("taxi")), "EnCopy's own screenshot is not found by its file name")
 
-        let reader = SearchIndex(recognitionTimeout: 1, recognizeImage: { _ in "printed invoice words" }, cancelRecognition: {})
+        let reader = SearchIndex(recognitionTimeout: 1, firstRecognitionTimeout: 1, recognizeImage: { _ in "printed invoice words" }, cancelRecognition: {})
         let appended = line(search: reader)
         let copy = try png("Folder taxi copy.png", in: root.appendingPathComponent("Receipts 2027", isDirectory: true))
         _ = appended.hang(copy, quietly: true)

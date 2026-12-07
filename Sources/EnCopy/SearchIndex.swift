@@ -174,6 +174,13 @@ final class SearchIndex {
     nonisolated private let recognizeImage: (URL) -> String?
     nonisolated private let cancelRecognition: () -> Void
     nonisolated private let recognitionTimeout: TimeInterval
+    nonisolated private let firstRecognitionTimeout: TimeInterval
+    /// Vision's first load in a launch can take much longer than the warm
+    /// reads after it. Only the first picture that really reaches Vision gets
+    /// this longer allowance; files never spend it.
+    private var coldRecognitionPending = true
+    nonisolated static let defaultRecognitionTimeout: TimeInterval = 120
+    nonisolated static let coldRecognitionTimeout: TimeInterval = 300
     /// Called when new words arrive, so a search under way sees them.
     var onChange: () -> Void = {}
     /// The words read from one picture, when they are ready.
@@ -181,18 +188,21 @@ final class SearchIndex {
 
     private static let file = DataFolder.url.appendingPathComponent("SearchIndex.json")
 
-    init(recognitionTimeout: TimeInterval = 120,
+    init(recognitionTimeout: TimeInterval = defaultRecognitionTimeout,
+         firstRecognitionTimeout: TimeInterval = coldRecognitionTimeout,
          recognizeImage: ((URL) -> String?)? = nil,
          cancelRecognition: (() -> Void)? = nil) {
         if let recognizeImage {
             self.recognizeImage = recognizeImage
             self.cancelRecognition = cancelRecognition ?? {}
             self.recognitionTimeout = recognitionTimeout
+            self.firstRecognitionTimeout = firstRecognitionTimeout
         } else {
             let process = ImageTextProcess()
             self.recognizeImage = { process.recognize($0) }
             self.cancelRecognition = { process.cancel() }
             self.recognitionTimeout = recognitionTimeout
+            self.firstRecognitionTimeout = firstRecognitionTimeout
         }
         if let data = try? Data(contentsOf: Self.file),
            let saved = try? JSONDecoder().decode([String: Entry].self, from: data) {
@@ -233,10 +243,13 @@ final class SearchIndex {
                 onChange()
             }
         }
+        let reachesVision = !isFileList(url) && !isFile(url)
+        let timeout = reachesVision && coldRecognitionPending ? firstRecognitionTimeout : recognitionTimeout
+        if reachesVision { coldRecognitionPending = false }
         reading.insert(path)
         queue.async { [weak self] in
             guard let self else { return }
-            let result = self.recognize(url)
+            let result = self.recognize(url, timeout: timeout)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.reading.remove(path)
@@ -256,7 +269,7 @@ final class SearchIndex {
 
     /// The text in a picture, or in a recording's first frame. Files and
     /// lists are found by name without involving Vision or the child.
-    nonisolated private func recognize(_ url: URL) -> RecognitionResult? {
+    nonisolated private func recognize(_ url: URL, timeout: TimeInterval) -> RecognitionResult? {
         // A file is found by its name and its folder, not by reading a picture of it.
         let name = Self.nameAndFolder(url)
         if isFileList(url) { return RecognitionResult(text: FileList.words(FileList.paths(url))) }
@@ -264,7 +277,7 @@ final class SearchIndex {
         // A picture or video copied in Finder is found by its name too, as
         // in Finder; EnCopy's own screenshots only by what they show (review 2, on #4).
         let named = Self.indexesName(url) ? name : nil
-        guard let seen = recognizeWithTimeout(url) else {
+        guard let seen = recognizeWithTimeout(url, timeout: timeout) else {
             return named.map { RecognitionResult(text: $0, complete: false) }
         }
         return RecognitionResult(text: named.map { $0 + "\n" + seen } ?? seen)
@@ -273,14 +286,14 @@ final class SearchIndex {
     /// Even a recognizer that never returns only occupies its own worker;
     /// after the timeout the serial queue goes on to the next picture. The
     /// production recognizer's child is terminated by `cancelRecognition`.
-    nonisolated private func recognizeWithTimeout(_ url: URL) -> String? {
+    nonisolated private func recognizeWithTimeout(_ url: URL, timeout: TimeInterval) -> String? {
         let semaphore = DispatchSemaphore(value: 0)
         let box = RecognitionBox()
         Self.workers.async {
             box.finish(self.recognizeImage(url))
             semaphore.signal()
         }
-        guard semaphore.wait(timeout: .now() + recognitionTimeout) == .success else {
+        guard semaphore.wait(timeout: .now() + timeout) == .success else {
             cancelRecognition()
             return nil
         }
