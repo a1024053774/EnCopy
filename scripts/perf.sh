@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 source scripts/swift-sdk.sh
 
 if [ $# -lt 1 ]; then
-    echo "usage: scripts/perf.sh db <1000|10000|50000> | idle <theme> | idle-all | tick <none|every|skip-still>" >&2
+    echo "usage: scripts/perf.sh db <1000|10000|50000> | idle <theme> | idle-all | tick <none|every|skip-still> | hotspots" >&2
     exit 2
 fi
 MODE="$1"
@@ -23,6 +23,9 @@ case "$MODE" in
         ;;
     tick)
         [ $# -eq 2 ] || { echo "usage: scripts/perf.sh tick <none|every|skip-still>" >&2; exit 2; }
+        ;;
+    hotspots)
+        [ $# -eq 1 ] || { echo "usage: scripts/perf.sh hotspots" >&2; exit 2; }
         ;;
     *)
         echo "unknown perf mode: $MODE" >&2
