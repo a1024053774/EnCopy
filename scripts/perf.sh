@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 source scripts/swift-sdk.sh
 
 if [ $# -lt 1 ]; then
-    echo "usage: scripts/perf.sh db <1000|10000|50000> | backfill [count] | idle <theme> | idle-all | tick <none|every|skip-still> | hotspots" >&2
+    echo "usage: scripts/perf.sh db <1000|10000|50000> | backfill [count] | stress-cache | stress-ocr | clear5000 | migrate-stress | idle <theme> [seconds] | idle-all [seconds] | tick <none|every|skip-still> | hotspots" >&2
     exit 2
 fi
 MODE="$1"
@@ -18,11 +18,14 @@ case "$MODE" in
     backfill)
         [ $# -le 2 ] || { echo "usage: scripts/perf.sh backfill [count]" >&2; exit 2; }
         ;;
+    stress-cache|stress-ocr|clear5000|migrate-stress)
+        [ $# -eq 1 ] || { echo "usage: scripts/perf.sh $MODE" >&2; exit 2; }
+        ;;
     idle)
-        [ $# -eq 2 ] || { echo "usage: scripts/perf.sh idle <theme>" >&2; exit 2; }
+        { [ $# -ge 2 ] && [ $# -le 3 ]; } || { echo "usage: scripts/perf.sh idle <theme> [seconds]" >&2; exit 2; }
         ;;
     idle-all)
-        [ $# -eq 1 ] || { echo "usage: scripts/perf.sh idle-all" >&2; exit 2; }
+        [ $# -le 2 ] || { echo "usage: scripts/perf.sh idle-all [seconds]" >&2; exit 2; }
         ;;
     tick)
         [ $# -eq 2 ] || { echo "usage: scripts/perf.sh tick <none|every|skip-still>" >&2; exit 2; }
@@ -77,7 +80,7 @@ run_one() {
 }
 if [ "$MODE" = idle-all ]; then
     for theme in paper pixel skeuo minimal neon washi christmas; do
-        run_one idle "$theme"
+        if [ $# -eq 2 ]; then run_one idle "$theme" "$2"; else run_one idle "$theme"; fi
     done
 else
     run_one "$@"

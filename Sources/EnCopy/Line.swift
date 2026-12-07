@@ -265,6 +265,24 @@ final class Line: ObservableObject {
 
     var basketRows: [BasketRow] { basketGroups.flatMap(\.rows) }
 
+    /// A stable dump of what the open basket derives through its cache, for
+    /// the stress harness. `resetCache` recomputes the same answer without
+    /// the cache; no user-facing action calls this.
+    func basketAuditForCheck(resetCache: Bool, now: Date = Date()) -> String {
+        let before = basketCache
+        if resetCache { basketCache = nil }
+        loadBasket(now: now)
+        let groups = basketGroups.map { group in
+            group.title + "=" + group.rows.map { row in
+                [row.url.standardizedFileURL.path, String(row.used.timeIntervalSince1970), row.app ?? "-"].joined(separator: "|")
+            }.joined(separator: ",")
+        }.joined(separator: ";")
+        let kinds = basketKindCounts.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ",")
+        let result = ["groups=" + groups, "count=\(basketCount)", "matches=\(basketMatchCount)", "kinds=" + kinds].joined(separator: "\n")
+        if resetCache, let before { basketCache = before }
+        return result
+    }
+
     /// Whether the handle hangs at the end of the line: when it came down
     /// with ⌥C or for the pointer, not when it only peeks at something new.
     @Published var handleShown = false
