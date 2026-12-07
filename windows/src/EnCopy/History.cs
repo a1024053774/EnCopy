@@ -989,12 +989,19 @@ public sealed class History : IDisposable
         }
     }
 
-    public bool Remove(string fullPath)
+    public bool Remove(string fullPath, bool requireMissing = false)
     {
         lock (_dbLock)
         {
+            var requestedKey = StoredKeyFor(fullPath);
             var key = ExistingStoredKeyFor(fullPath);
             if (key is null) return false;
+            if (requireMissing && requestedKey is not null &&
+                !string.Equals(key, requestedKey, StringComparison.Ordinal) &&
+                ExistsOnDisk(AbsolutePath(key)))
+            {
+                return false;
+            }
             return RemoveByRelativePath(key);
         }
     }

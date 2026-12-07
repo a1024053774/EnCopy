@@ -2481,7 +2481,8 @@ public static class Program
         string? caseIndexed = history.WordsOf(caseOriginalPath);
         Check(caseIndexed is not null && caseIndexed.Contains("caseupdated", StringComparison.Ordinal) && !caseIndexed.Contains("caseold", StringComparison.Ordinal),
             "Case-only renamed note refresh updates the full-text index");
-        Check(history.Remove(caseUpperPath),
+        File.Delete(caseUpperPath);
+        Check(history.Remove(caseUpperPath, requireMissing: true),
             "Deleting a case-only renamed note path must remove the existing history entry");
         Check(!history.Remove(Path.Combine(DataFolder.NotesFolder, "never-recorded.txt.tmp")),
             "Removing a watcher temporary path that was never recorded must report no history row removed");

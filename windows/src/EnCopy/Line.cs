@@ -198,7 +198,7 @@ public sealed class Line : INotifyPropertyChanged
         var removedAny = false;
         foreach (var full in stale)
         {
-            removedAny |= History.Remove(full);
+            removedAny |= History.Remove(full, requireMissing: true);
         }
         if (!removedAny) return;
         RefreshCurrentView();
