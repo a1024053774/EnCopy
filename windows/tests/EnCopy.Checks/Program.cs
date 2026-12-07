@@ -2470,6 +2470,20 @@ public static class Program
         File.WriteAllText(basketNewerPath, "basket newer title\nBASKETNEWER");
         history.Record(basketPath, usedAt: DateTime.Now.AddMinutes(-2));
         history.Record(basketNewerPath, usedAt: DateTime.Now.AddMinutes(-1));
+
+        string caseOriginalPath = Path.Combine(DataFolder.NotesFolder, "external case note.txt");
+        string caseUpperPath = Path.Combine(DataFolder.NotesFolder, "EXTERNAL CASE NOTE.TXT");
+        File.WriteAllText(caseOriginalPath, "case old title\nCASEOLD");
+        history.Record(caseOriginalPath, usedAt: DateTime.Now.AddMinutes(-3));
+        File.WriteAllText(caseUpperPath, "case new title\nCASEUPDATED");
+        Check(history.RefreshTextContent(caseUpperPath),
+            "External save through a case-only renamed note path must refresh the existing history entry");
+        string? caseIndexed = history.WordsOf(caseOriginalPath);
+        Check(caseIndexed is not null && caseIndexed.Contains("caseupdated", StringComparison.Ordinal) && !caseIndexed.Contains("caseold", StringComparison.Ordinal),
+            "Case-only renamed note refresh updates the full-text index");
+        Check(!history.Remove(Path.Combine(DataFolder.NotesFolder, "never-recorded.txt.tmp")),
+            "Removing a watcher temporary path that was never recorded must report no history row removed");
+
         var mdBefore = line.ShownItems.First(n => string.Equals(n.FilePath, mdPath, StringComparison.OrdinalIgnoreCase));
         var codeBefore = line.ShownItems.First(n => string.Equals(n.FilePath, codePath, StringComparison.OrdinalIgnoreCase));
         line.PickCard(mdBefore, extendSelection: false);

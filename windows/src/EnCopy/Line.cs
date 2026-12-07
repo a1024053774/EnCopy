@@ -195,10 +195,12 @@ public sealed class Line : INotifyPropertyChanged
         var missing = candidatePaths is null ? MissingNotePaths() : MissingNotePaths(candidatePaths);
         var stale = missing.Where(p => !onLine.Contains(p)).ToList();
         if (stale.Count == 0) return;
+        var removedAny = false;
         foreach (var full in stale)
         {
-            History.Remove(full);
+            removedAny |= History.Remove(full);
         }
+        if (!removedAny) return;
         RefreshCurrentView();
     }
 
