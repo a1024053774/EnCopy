@@ -284,6 +284,13 @@
 "Give what a card's menu does — Hold, Markup, Show in Finder and more — keys of your own in Settings → The line. None has one until you set it." = "Give what a card's menu does — Hold, Markup, Show in Finder and more — keys of your own in Settings → The line. None has one until you set it.";
 "Menu bar icon hidden? Open EnCopy again and Settings opens. ⌘W closes EnCopy's windows and tucks the line away." = "Menu bar icon hidden? Open EnCopy again and Settings opens. ⌘W closes EnCopy's windows and tucks the line away.";
 
+
+/* What's new in 0.4.7 */
+"Text recognition no longer gets stuck: screenshots after a stuck one can be found by the words in them again." = "Text recognition no longer gets stuck: screenshots after a stuck one can be found by the words in them again.";
+"With a long history, bringing down the line, searching and opening the basket are faster." = "With a long history, bringing down the line, searching and opening the basket are faster.";
+"The line uses less power while tucked away." = "The line uses less power while tucked away.";
+"Large TIFF pictures can be kept now." = "Large TIFF pictures can be kept now.";
+
 /* What's new in 0.4.6 */
 "EnCopy is on Windows now: the same line, Alt+C instead of ⌥C. What each computer copies stays on that computer; nothing is synced." = "EnCopy is on Windows now: the same line, Alt+C instead of ⌥C. What each computer copies stays on that computer; nothing is synced.";
 "Two copies made close together are both kept now. Before, the first of two copies within half a second could be missed." = "Two copies made close together are both kept now. Before, the first of two copies within half a second could be missed.";

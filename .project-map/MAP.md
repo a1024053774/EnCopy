@@ -88,3 +88,4 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 - Mac 性能优化：[T-117 每次启动后的第一张识图给足冷启动时间](tickets/T-117-first-ocr-timeout.md)。
 - Mac 性能优化：[T-118 审查发现的识图、刷新和隐藏计时问题逐项核对](tickets/T-118-review-fixes.md)。
 - Mac 性能优化：[T-119 压力与长时间运行测量](tickets/T-119-stress-long-runs.md)。
+- Mac 性能优化：[T-120 0.4.7 发版准备但不发布](tickets/T-120-release-prep.md)。

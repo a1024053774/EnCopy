@@ -337,7 +337,12 @@ enum WhatsNew {
     static let windowsRelease = URL(string: "https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows")!
 
     static var entries: [String: Entry] {
-        ["0.4.6": Entry(points: [L("EnCopy is on Windows now: the same line, Alt+C instead of ⌥C. What each computer copies stays on that computer; nothing is synced."),
+        ["0.4.7": Entry(points: [L("Text recognition no longer gets stuck: screenshots after a stuck one can be found by the words in them again."),
+                                 L("With a long history, bringing down the line, searching and opening the basket are faster."),
+                                 L("The line uses less power while tucked away."),
+                                 L("Large TIFF pictures can be kept now.")],
+                        theme: nil),
+         "0.4.6": Entry(points: [L("EnCopy is on Windows now: the same line, Alt+C instead of ⌥C. What each computer copies stays on that computer; nothing is synced."),
                                  L("Two copies made close together are both kept now. Before, the first of two copies within half a second could be missed.")],
                         theme: nil,
                         link: Link(title: L("Get EnCopy for Windows"), url: windowsRelease)),
