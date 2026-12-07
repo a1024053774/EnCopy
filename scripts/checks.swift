@@ -2337,6 +2337,9 @@ struct CheckFailed: Error { let message: String }
         UserDefaults.standard.set("vaporwave", forKey: "theme")
         try check(Theme.current == .paper, "An unknown theme falls back to paper")
         try check(Set(Theme.allCases.map(\.title)).count == 7, "Each theme has its own name")
+        try check(FairyLights.animates(active: true, reduceMotion: false), "Christmas lights animate while the line is down")
+        try check(!FairyLights.animates(active: false, reduceMotion: false) && !FairyLights.animates(active: true, reduceMotion: true),
+                  "Christmas lights stay still tucked away or with Reduce Motion")
         // T-072: the Christmas theme is always there to pick, and it alone is marked seasonal.
         try check(Theme.allCases.filter(\.isSeasonal) == [.christmas], "Only the Christmas theme is seasonal")
         themed.theme = .christmas

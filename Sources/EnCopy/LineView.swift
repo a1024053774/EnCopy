@@ -114,7 +114,7 @@ struct LineView: View {
         GeometryReader { geo in
             let width = geo.size.width
             ZStack(alignment: .topLeading) {
-                Rope(width: width, sagScale: line.sagScale, theme: line.theme)
+                Rope(width: width, sagScale: line.sagScale, theme: line.theme, active: line.revealed)
 
                 if line.items.isEmpty && !line.isSearching {
                     Hint()
@@ -392,13 +392,14 @@ struct Rope: View {
     let width: CGFloat
     var sagScale: CGFloat = 1
     var theme: Theme = .paper
+    var active = true
     @Environment(\.colorScheme) private var scheme
 
     private var path: RopeCurve { RopeCurve(width: width, sagScale: sagScale) }
 
     var body: some View {
         if theme != .paper {
-            ThemeRopeStroke(theme: theme, curve: path, scheme: scheme)
+            ThemeRopeStroke(theme: theme, curve: path, scheme: scheme, active: active)
                 .mask(LinearGradient(stops: [
                     .init(color: .clear, location: 0),
                     .init(color: .black, location: 0.08),
