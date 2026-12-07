@@ -399,6 +399,17 @@ public static class Program
         var caseMatches = history.Search(SearchText.Words("NeedleT102CASE"), [caseVariant], limit: 10);
         Check(caseMatches.Basket.Count == 0 && caseMatches.BasketTotal == 0 && caseMatches.OnLine.Count == 1,
             "Search excludes every case-variant row of an on-line path");
+
+        var asciiCasePath = Path.Combine(notesDir, "t102-sample-fold.txt");
+        var longSPath = Path.Combine(notesDir, "t102-ſample-fold.txt");
+        File.WriteAllText(asciiCasePath, "NeedleT102FOLD ascii", new UTF8Encoding(false));
+        File.WriteAllText(longSPath, "NeedleT102FOLD long-s", new UTF8Encoding(false));
+        history.Record(asciiCasePath, "NeedleT102FOLD ascii", baseUtc.AddMinutes(31));
+        history.Record(longSPath, "NeedleT102FOLD long-s", baseUtc.AddMinutes(30));
+        var foldMatches = history.Search(SearchText.Words("NeedleT102FOLD"), [asciiCasePath], limit: 10);
+        Check(foldMatches.OnLine.Count == 1 && foldMatches.Basket.Count == 1 && foldMatches.BasketTotal == 1 &&
+            foldMatches.Basket[0].Equals(longSPath, StringComparison.OrdinalIgnoreCase),
+            "Search does not treat a long-s path as the same ordinal-ignore-case on-line path");
     }
 
     private static void TestKeyboardAndImeRouting()

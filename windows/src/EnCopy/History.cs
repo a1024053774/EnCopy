@@ -1093,7 +1093,11 @@ public sealed class History : IDisposable
                 using var lookupReader = lookupCmd.ExecuteReader();
                 while (lookupReader.Read())
                 {
-                    onlineCandidates[lookupReader.GetInt64(0)] = lookupReader.GetString(1);
+                    var path = lookupReader.GetString(1);
+                    if (keyChunk.Any(key => string.Equals(path, key, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        onlineCandidates[lookupReader.GetInt64(0)] = path;
+                    }
                 }
             }
 

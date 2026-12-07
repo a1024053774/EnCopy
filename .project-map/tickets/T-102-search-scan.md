@@ -33,7 +33,7 @@ T-093 基线显示 5 万条历史里搜索短词成本最高：`a` 中位约 74 
 
 完成。
 
-实现：有限页搜索用一次原生聚合查询同时得到总数和所有匹配行的 `(id, used)`，在内存按 recency 排序后只批量取回需要检查的 rows；绳上路径通过 ordinal case-fold 后的 `path_key` 索引找到所有大小写变体行并按行号排除，覆盖同一文件仅大小写不同留下的重复历史。无限页搜索保持原来的单次有序扫描，不重复取行，避免篮子搜索回退。
+实现：有限页搜索用一次原生聚合查询同时得到总数和所有匹配行的 `(id, used)`，在内存按 recency 排序后只批量取回需要检查的 rows；绳上路径通过 ordinal case-fold 后的 `path_key` 索引找到候选大小写变体行，再用 .NET `OrdinalIgnoreCase` 精确过滤后按行号排除，覆盖同一文件仅大小写不同留下的重复历史，同时不误并 `ſ`/`s` 这类大写键碰撞但产品语义不同的路径。无限页搜索保持原来的单次有序扫描，不重复取行，避免篮子搜索回退。
 
 验证（同一台机器、同一批 `t102fair` 5 万条开发版数据，`EnCopy.Perf search --repeats 7`；前后条目数和匹配数一致）：
 
@@ -50,6 +50,6 @@ T-093 基线显示 5 万条历史里搜索短词成本最高：`a` 中位约 74 
 
 证据：`evidence/T-102-search-before-fair.json`、`evidence/T-102-search-after-reviewfix.json`、`evidence/T-102-seed-fair.json`。`path_key` 索引写入成本用同一数据库两个副本各 1000 行重复 3 轮插入对比：带索引中位 188.877 ms、无索引 176.208 ms，绝对差约 12.7 µs/行且远小于本次搜索收益（证据数据库 `evidence/T-102-pathkey-write-without.sqlite`）。
 
-检查：`powershell -ExecutionPolicy Bypass -File windows/scripts/check.ps1` 通过，最后一行 `[check] PASS`（`evidence/T-102-check-reviewfix2.log`）。
+检查：`powershell -ExecutionPolicy Bypass -File windows/scripts/check.ps1` 通过，最后一行 `[check] PASS`（`evidence/T-102-check-foldfix.log`）。
 
 提交号：f80a3fd。
