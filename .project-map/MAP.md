@@ -84,3 +84,4 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 
 - Mac 性能优化：[T-114 三项热点先测量，超过门槛才改](tickets/T-114-hotspots.md)。
 - Mac 性能优化：[T-115 清理 500 行不再逐行查文字和逐行开事务](tickets/T-115-batch-clear.md)。
+- Mac 性能优化：[T-116 Finder 里的图不等识图，先按名字搜得到](tickets/T-116-finder-name-index.md)。

@@ -135,11 +135,12 @@ final class ImageTextProcess {
 /// Recognition settings follow JOHN-AMAO's search in #3.
 @MainActor
 final class SearchIndex {
-    private struct Entry: Codable {
+    private struct Entry: Codable, Equatable {
         var modified: Double
         var text: String
         /// False when only a copied picture's name was indexed because its
-        /// recognition failed; it is tried again the next time EnCopy starts.
+        /// recognition failed or has not finished; it is tried again the next
+        /// time EnCopy starts.
         var complete: Bool?
     }
 
@@ -221,6 +222,17 @@ final class SearchIndex {
         guard !reading.contains(path), !failed.contains(path),
               let modified = Note.modificationDate(url)?.timeIntervalSince1970 else { return }
         if !force, entries[path]?.modified == modified, entries[path]?.complete != false { return }
+        // A Finder picture or video is searchable by its name before Vision
+        // answers. Recognition can take many seconds on a cold start, and it
+        // can wedge outright; neither may hide the name.
+        if Self.indexesName(url) {
+            let named = Entry(modified: modified, text: Self.fold(Self.nameAndFolder(url)), complete: false)
+            if entries[path] != named {
+                entries[path] = named
+                scheduleSave()
+                onChange()
+            }
+        }
         reading.insert(path)
         queue.async { [weak self] in
             guard let self else { return }
@@ -246,13 +258,12 @@ final class SearchIndex {
     /// lists are found by name without involving Vision or the child.
     nonisolated private func recognize(_ url: URL) -> RecognitionResult? {
         // A file is found by its name and its folder, not by reading a picture of it.
-        let name = url.lastPathComponent + " " + url.deletingLastPathComponent().lastPathComponent
+        let name = Self.nameAndFolder(url)
         if isFileList(url) { return RecognitionResult(text: FileList.words(FileList.paths(url))) }
         if isFile(url) { return RecognitionResult(text: name) }
         // A picture or video copied in Finder is found by its name too, as
         // in Finder; EnCopy's own screenshots only by what they show (review 2, on #4).
-        let own = url.standardizedFileURL.path.hasPrefix(DataFolder.url.standardizedFileURL.path + "/")
-        let named = own ? nil : name
+        let named = Self.indexesName(url) ? name : nil
         guard let seen = recognizeWithTimeout(url) else {
             return named.map { RecognitionResult(text: $0, complete: false) }
         }
@@ -275,6 +286,17 @@ final class SearchIndex {
         }
         if let result = box.take() { return result }
         return nil
+    }
+
+    nonisolated private static func nameAndFolder(_ url: URL) -> String {
+        url.lastPathComponent + " " + url.deletingLastPathComponent().lastPathComponent
+    }
+
+    /// Pictures and videos outside EnCopy's own folder are Finder things:
+    /// their visible names are searchable before and regardless of Vision.
+    nonisolated private static func indexesName(_ url: URL) -> Bool {
+        !isFileList(url) && !isFile(url)
+            && !url.standardizedFileURL.path.hasPrefix(DataFolder.url.standardizedFileURL.path + "/")
     }
 
     /// Whether an item has every word of the search, ignoring case, accents

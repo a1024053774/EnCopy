@@ -73,12 +73,12 @@ struct CheckFailed: Error { let message: String }
         return url
     }
 
-    func line() -> Line {
+    func line(search: SearchIndex? = nil) -> Line {
         UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
         UserDefaults.standard.set(true, forKey: "soundOff")
         let desktop = root.appendingPathComponent("desktop", isDirectory: true)
         try! FileManager.default.createDirectory(at: desktop, withIntermediateDirectories: true)
-        let line = Line(pasteboard: pasteboard, desktop: desktop)
+        let line = Line(pasteboard: pasteboard, desktop: desktop, search: search)
         line.maxItems = 100
         line.visibleCount = 8
         line.revealed = true
@@ -2728,15 +2728,30 @@ struct CheckFailed: Error { let message: String }
     /// Review 2, on #4: a picture copied in Finder is found by its name and
     /// folder, as a file is; EnCopy's own screenshots only by what they show.
     func checkFinderPicturesByName() throws {
-        let named = line()
+        let never = SearchIndex(recognitionTimeout: 60, recognizeImage: { _ in
+            while true { Thread.sleep(forTimeInterval: 1) }
+        }, cancelRecognition: {})
+        let named = line(search: never)
         let picture = try png("Taxi receipt.png", in: root.appendingPathComponent("Receipts 2027", isDirectory: true))
         let own = try png("Own taxi shot.png", in: DataFolder.url.appendingPathComponent("Name check shots", isDirectory: true))
-        for url in [picture, own] { _ = named.hang(url, quietly: true) }      // what hangs is what is indexed
-        // Text recognition runs alongside; under load it can take several seconds.
+        let video = try movie("Taxi clip.mov", in: root.appendingPathComponent("Taxi videos", isDirectory: true))
+        for url in [picture, own, video] { _ = named.hang(url, quietly: true) }      // what hangs is what is indexed
+        // The name is indexed before recognition; this recognizer never answers.
         for _ in 0..<400 where !named.search.matches(picture, SearchIndex.words("taxi")) { pump(0.05) }
         try check(named.search.matches(picture, SearchIndex.words("taxi receipt")) && named.search.matches(picture, SearchIndex.words("receipts 2027")),
                   "A picture from Finder is found by its name and its folder")
+        try check(named.search.matches(video, SearchIndex.words("taxi clip")) && named.search.matches(video, SearchIndex.words("taxi videos")),
+                  "A video from Finder is found by its name and its folder")
         try check(!named.search.matches(own, SearchIndex.words("taxi")), "EnCopy's own screenshot is not found by its file name")
+
+        let reader = SearchIndex(recognitionTimeout: 1, recognizeImage: { _ in "printed invoice words" }, cancelRecognition: {})
+        let appended = line(search: reader)
+        let copy = try png("Folder taxi copy.png", in: root.appendingPathComponent("Receipts 2027", isDirectory: true))
+        _ = appended.hang(copy, quietly: true)
+        for _ in 0..<80 where !appended.search.matches(copy, SearchIndex.words("printed")) { pump(0.05) }
+        try check(appended.search.matches(copy, SearchIndex.words("printed invoice"))
+                  && appended.search.matches(copy, SearchIndex.words("folder taxi copy")),
+                  "A Finder picture keeps its name when recognized words are added")
     }
 
     /// Review 2, on #6: with Tab narrowing the line, "take down everything to
