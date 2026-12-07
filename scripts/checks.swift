@@ -405,6 +405,7 @@ struct CheckFailed: Error { let message: String }
         try checkFiles()
         try checkImagesInBasket()
         try checkOCRProcess()
+        try checkHiddenMouseSkip()
         try checkBasketCache()
         try checkRetention()
         try checkCleanup()
@@ -1150,6 +1151,9 @@ struct CheckFailed: Error { let message: String }
         try check(samePaths(copiedURLs, [pdf]) && pasteboard.data(forType: .png) == nil, "Copying it back gives the file, with no picture")
         watcher.check()
         try check(files.items.count == 1, "Copying it from the line does not hang it a second time")
+        let kept = history.kept()
+        try check(kept.count == 1 && kept[0].path == kept[0].url.standardizedFileURL.path,
+                  "A kept history row carries the same full path string its URL standardizes to")
         files.kindFilter = .file
         try check(files.shown.map(\.url) == [list], "Tab's file filter shows it")
         files.kindFilter = nil
@@ -1159,9 +1163,6 @@ struct CheckFailed: Error { let message: String }
         pasteboard.clearContents(); pasteboard.writeObjects([docs as NSURL]); watcher.check()
         try check(files.liveCount == 0, "With files turned off, a copied file does not hang")
         ClipboardWatcher.filesEnabled = true
-        let kept = history.kept()
-        try check(kept.count == 1 && kept[0].path == kept[0].url.standardizedFileURL.path,
-                  "A kept history row carries the same full path string its URL standardizes to")
         try check(Note.linkDetector != nil, "One shared detector recognizes links")
     }
 
@@ -1209,6 +1210,24 @@ struct CheckFailed: Error { let message: String }
         pump(0.7); other.closeGaps()
         try check(FileManager.default.fileExists(atPath: outside.path) && other.history.count == 0, "A picture from elsewhere only leaves the line, as before")
     }
+
+    /// T-110: an unmoved pointer lets most hidden mouse ticks sleep, but a
+    /// pending reveal or an open falling gap keeps them awake.
+    func checkHiddenMouseSkip() throws {
+        let state = HiddenMouseState(mouse: NSPoint(x: 10, y: 10), configuration: 1, liveCount: 1)
+        try check(shouldSkipHiddenTick(state: state, last: state, hotZoneSince: nil, hasOpenGaps: false),
+                  "An unmoved pointer with no pending reveal lets a hidden mouse tick sleep")
+        try check(!shouldSkipHiddenTick(state: state, last: nil, hotZoneSince: nil, hasOpenGaps: false),
+                  "The first hidden mouse tick still looks around")
+        try check(!shouldSkipHiddenTick(state: state, last: state, hotZoneSince: Date(), hasOpenGaps: false),
+                  "A pending menu-bar reveal keeps hidden mouse ticks awake")
+        try check(!shouldSkipHiddenTick(state: state, last: state, hotZoneSince: nil, hasOpenGaps: true),
+                  "An open falling gap keeps hidden mouse ticks awake")
+        let moved = HiddenMouseState(mouse: NSPoint(x: 11, y: 10), configuration: 1, liveCount: 1)
+        try check(!shouldSkipHiddenTick(state: moved, last: state, hotZoneSince: nil, hasOpenGaps: false),
+                  "A moved pointer is looked at again")
+    }
+
 
     /// T-112: unchanged basket rows are reused; every successful history
     /// write makes that reuse stale.

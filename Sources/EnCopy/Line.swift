@@ -7,6 +7,21 @@ import os
 
 let log = Logger(subsystem: "app.encopy.EnCopy", category: "line")
 
+/// What must stay the same before a hidden mouse tick with an unmoved
+/// pointer can be skipped: where the pointer is, the screens/settings
+/// version, and whether anything hangs that could be revealed.
+struct HiddenMouseState: Equatable {
+    var mouse: NSPoint
+    var configuration: Int
+    var liveCount: Int
+}
+
+func shouldSkipHiddenTick(state: HiddenMouseState, last: HiddenMouseState?,
+                          hotZoneSince: Date?, hasOpenGaps: Bool) -> Bool {
+    guard hotZoneSince == nil, !hasOpenGaps, let last else { return false }
+    return state == last
+}
+
 /// One screenshot hanging on the line.
 struct Pegged: Identifiable, Equatable {
     let id = UUID()
@@ -890,6 +905,10 @@ final class Line: ObservableObject {
     /// place while the pointer stays on the line, so the next cross stays
     /// under it while discarding several in a row.
     private var lastFall = Date.distantPast
+
+    /// Fallen photos still holding their places; while one does, the hidden
+    /// mouse tick cannot sleep or it would never close the gap.
+    var hasOpenGaps: Bool { items.contains(where: { $0.falling }) }
 
     /// The pointer left the line: the gaps close, once the last photo has
     /// finished falling.
