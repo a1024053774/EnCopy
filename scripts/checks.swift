@@ -1242,8 +1242,9 @@ struct CheckFailed: Error { let message: String }
         guard let first = cached.basketCacheRevision else { throw CheckFailed(message: "The basket cache did not load") }
         cached.countBasket()
         try check(cached.basketCacheRevision == first, "Unchanged basket rows are reused")
-        try Data("hello cache again".utf8).write(to: note)
-        history.record(note, text: "hello cache again")
+        let added = DataFolder.url.appendingPathComponent("cache note 2.txt")
+        try Data("hello cache again".utf8).write(to: added)
+        history.record(added, text: "hello cache again")
         cached.countBasket()
         try check(cached.basketCacheRevision != first, "A new copy invalidates reused basket rows")
         let second = cached.basketCacheRevision
