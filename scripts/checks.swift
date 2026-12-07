@@ -408,6 +408,7 @@ struct CheckFailed: Error { let message: String }
         try checkLargeTIFF()
         try checkHiddenMouseSkip()
         try checkBasketCache()
+        try checkBatchRemove()
         try checkRetention()
         try checkCleanup()
         try checkBasketList()
@@ -1227,6 +1228,22 @@ struct CheckFailed: Error { let message: String }
         let moved = HiddenMouseState(mouse: NSPoint(x: 11, y: 10), configuration: 1, liveCount: 1)
         try check(!shouldSkipHiddenTick(state: moved, last: state, hotZoneSince: nil, hasOpenGaps: false),
                   "A moved pointer is looked at again")
+    }
+
+    /// T-115: a cleanup batch forgets its rows in one history operation.
+    func checkBatchRemove() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        let history = History(file: root.appendingPathComponent("batch-remove.sqlite"))
+        let a = NoteFolder.url.appendingPathComponent("batch a.txt")
+        let b = NoteFolder.url.appendingPathComponent("batch b.txt")
+        try FileManager.default.createDirectory(at: NoteFolder.url, withIntermediateDirectories: true)
+        try Data("alpha".utf8).write(to: a)
+        try Data("beta".utf8).write(to: b)
+        history.record(a, text: "alpha")
+        history.record(b, text: "beta")
+        let before = history.count
+        history.remove([a, b])
+        try check(before == 2 && history.count == 0, "A batch remove forgets every row")
     }
 
     /// T-112: unchanged basket rows are reused; every successful history

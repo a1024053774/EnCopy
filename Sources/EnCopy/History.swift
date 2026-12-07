@@ -434,6 +434,21 @@ final class History {
         remove(path: path)
     }
 
+    /// Many rows taken down together: the same deletes, inside one transaction.
+    func remove(_ urls: [URL]) {
+        let paths = urls.compactMap { relativePath($0) }
+        guard !paths.isEmpty else { return }
+        attempt("remove batch") {
+            try transaction {
+                for path in paths {
+                    try run("DELETE FROM item_text WHERE rowid IN (SELECT id FROM item WHERE path = ?)",
+                            bind: { bind($0, 1, path) })
+                    try run("DELETE FROM item WHERE path = ?", bind: { bind($0, 1, path) })
+                }
+            }
+        }
+    }
+
     private func remove(path: String) {
         attempt("remove") {
             try transaction {
