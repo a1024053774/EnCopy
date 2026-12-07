@@ -1,5 +1,6 @@
 ﻿# EnCopy Windows 性能测量：造开发版数据、启动 EnCopy Dev、读进程计数器，输出 JSON 与 Markdown。
 # 只做不用发按键的测量；需要键盘与画面的测量步骤记录在 T-093。脚本绝不读写日常版数据文件夹。
+# 默认不测安装包大小；-IncludePackage 只复用已有签名证书，不创建或改写签名资料。
 param(
     [int]$ItemCount = 10000,
     [int]$LargeItemCount = 50000,
@@ -9,7 +10,7 @@ param(
     [switch]$SkipBuild,
     [switch]$SkipLarge,
     [switch]$SkipRetention,
-    [switch]$SkipPackage,
+    [switch]$IncludePackage,
     [switch]$KeepDevData
 )
 
@@ -349,18 +350,23 @@ try {
         $report.retentionRun = Invoke-PerfTool @('retention-run', '--cap-bytes', "$retentionCapBytes") (Join-Path $OutputDir 'retention-run.json')
     }
 
-    if (-not $SkipPackage) {
-        Write-Output '[perf] Packing signed zip for package size...'
-        & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'make-package.ps1') | Out-Host
-        if ($LASTEXITCODE -eq 0) {
-            $zip = Join-Path $windowsRoot 'build\EnCopy-windows-x64.zip'
-            if (Test-Path $zip) {
-                $zipItem = Get-Item $zip
-                $unpacked = 0L
-                Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
-                $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
-                try { foreach ($entry in $archive.Entries) { $unpacked += $entry.Length } } finally { $archive.Dispose() }
-                $report.package = [ordered]@{ zipBytes = $zipItem.Length; uncompressedBytes = $unpacked; zipMB = [math]::Round($zipItem.Length / 1MB, 2); uncompressedMB = [math]::Round($unpacked / 1MB, 2) }
+    if ($IncludePackage) {
+        $signingCert = Get-ChildItem Cert:\CurrentUser\My -ErrorAction SilentlyContinue | Where-Object { $_.Subject -eq 'CN=EnCopy Local Update Signing' -and $_.NotAfter -gt (Get-Date).AddYears(1) } | Select-Object -First 1
+        if ($null -eq $signingCert) {
+            Write-Output '[perf] Existing signing certificate not found; skipping package size measurement.'
+        } else {
+            Write-Output '[perf] Packing signed zip for package size with the existing signing certificate...'
+            & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'make-package.ps1') -UseExistingSigningIdentity | Out-Host
+            if ($LASTEXITCODE -eq 0) {
+                $zip = Join-Path $windowsRoot 'build\EnCopy-windows-x64.zip'
+                if (Test-Path $zip) {
+                    $zipItem = Get-Item $zip
+                    $unpacked = 0L
+                    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+                    $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+                    try { foreach ($entry in $archive.Entries) { $unpacked += $entry.Length } } finally { $archive.Dispose() }
+                    $report.package = [ordered]@{ zipBytes = $zipItem.Length; uncompressedBytes = $unpacked; zipMB = [math]::Round($zipItem.Length / 1MB, 2); uncompressedMB = [math]::Round($unpacked / 1MB, 2) }
+                }
             }
         }
     }
