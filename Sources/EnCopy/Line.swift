@@ -300,7 +300,7 @@ final class Line: ObservableObject {
     /// Counted when the line comes down; the list itself is read when it opens.
     func countBasket() {
         let onLine = onLinePaths
-        basketCount = history.kept().filter { !onLine.contains($0.url.standardizedFileURL.path) }.count
+        basketCount = history.kept().filter { !onLine.contains($0.path) }.count
     }
 
     /// The group title for when something was last used: today, yesterday,
@@ -327,7 +327,7 @@ final class Line: ObservableObject {
     private func loadBasket(now: Date = Date()) {
         let onLine = onLinePaths
         let all = history.kept()
-        let kept = all.filter { !onLine.contains($0.url.standardizedFileURL.path) }
+        let kept = all.filter { !onLine.contains($0.path) }
         let words = SearchIndex.words(query)
         var rows: [BasketRow]
         // The line's own matches, as they hang from left to right: what is
@@ -337,10 +337,10 @@ final class Line: ObservableObject {
             rows = kept.sorted { $0.used > $1.used }
                 .map { BasketRow(url: $0.url, used: $0.used, app: $0.app) }
         } else {
-            let byPath = Dictionary(all.map { ($0.url.standardizedFileURL.path, $0) }, uniquingKeysWith: { a, _ in a })
+            let byPath = Dictionary(all.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
             let found = history.search(words, onLine: liveHistoryURLs, limit: Int.max)
             rows = found.basket.compactMap { url in
-                byPath[url.standardizedFileURL.path].map { BasketRow(url: $0.url, used: $0.used, app: $0.app) }
+                byPath[url.path].map { BasketRow(url: $0.url, used: $0.used, app: $0.app) }
             }
             lineRows = hangingInPlace.filter { matches($0, found: found, words: words) }.map { item in
                 let known = byPath[item.url.standardizedFileURL.path]
@@ -348,7 +348,7 @@ final class Line: ObservableObject {
                                  app: known?.app ?? history.app(of: item.url))
             }
         }
-        rows = rows.filter { FileManager.default.fileExists(atPath: $0.url.path) }
+        rows = rows.filter { access($0.url.path, F_OK) == 0 }
         // Counted before Tab's kind narrows them, for the chips above the
         // list (T-047); told apart by the words kept, so no file is read.
         // What hangs is read already: its own kind.
@@ -361,7 +361,7 @@ final class Line: ObservableObject {
             counts[k, default: 0] += 1
         }
         for row in rows {
-            let k = kind(of: row.url, words: texts[row.url.standardizedFileURL.path] ?? "")
+            let k = kind(of: row.url, words: texts[row.url.path] ?? "")
             kinds[row.url] = k
             counts[k, default: 0] += 1
         }
@@ -1549,7 +1549,7 @@ final class Line: ObservableObject {
         guard slidesOn, wanted > trail.count else { return false }
         if trailSource == nil {
             let onLine = onLinePaths
-            trailSource = history.kept().filter { !onLine.contains($0.url.standardizedFileURL.path) }
+            trailSource = history.kept().filter { !onLine.contains($0.path) }
                 .sorted { $0.used > $1.used }.map(\.url)
                 .filter { FileManager.default.fileExists(atPath: $0.path) }
             trailNext = 0
