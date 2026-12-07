@@ -69,7 +69,7 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 
 | Doc | Covers | Verified |
 | --- | --- | --- |
-| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | d8ae0d0 |
+| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | 3d1f49d |
 | [README.md](../README.md) | `scripts/**`, `Package.swift` | 4a3562d |
 | [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | 4a3562d |
 | [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | 4a3562d |
