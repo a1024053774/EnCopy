@@ -30,5 +30,5 @@ supersedes:
 
 - 实现：`NoteWatcher` 在 350ms 防抖窗口收集创建/修改/删除/重命名路径，重命名同时带旧路径和新路径；watcher `Error` 事件把回调标成全量回退。`Line` 增加按候选路径执行的 `RefreshNotes`、`MissingNotePaths`、`PruneMissingFromLine` 与 `PruneMissingBasketNotes` 重载；`History.EntryFor` 只查询单条历史，供篮子笔记定向刷新使用。App 的监听回调按本批路径处理，只有 watcher 错误回退才走原全量路径。
 - 检查：`powershell -ExecutionPolicy Bypass -File windows/scripts/check.ps1` 通过（输出保存于 `evidence/T-106-check.log`）；现有 `NotesExternalEditWatcherAndRefresh` 覆盖外部编辑、外部移出、索引刷新和绳子移除。
-- 性能测量：同一台机器、同一份 `evidence/T-105/template-50k`（50,000 项）、同一 `note-refresh` 测量命令，前后交替 3 次。全量路径中位分别为 7344.598 / 7010.898 / 6664.413 ms，目标路径中位分别为 0.258 / 0.271 / 0.271 ms；按三次中位数的中位数计算 7010.898 → 0.271 ms，降低 99.996%。原始结果在 `evidence/T-106-note-refresh-results.json`。
+- 性能测量：同一台机器、同一份 `evidence/T-105/template-50k`（50,000 项）、同一 `note-refresh` 测量命令，前后交替 3 次。全量路径中位分别为 7344.598 / 7010.898 / 6664.413 ms；评审修复后目标路径中位分别为 0.344 / 0.342 / 0.353 ms。按三次中位数的中位数计算 7010.898 → 0.344 ms，降低 99.995%。原始结果在 `evidence/T-106-note-refresh-results.json` 与 `evidence/T-106-note-refresh-after-reviewfix.json`。
 - 提交：718e9e4。
