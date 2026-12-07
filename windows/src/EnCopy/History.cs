@@ -427,7 +427,7 @@ public sealed class History : IDisposable
     {
         lock (_dbLock)
         {
-            var storagePath = StoredKeyFor(fullPath);
+            var storagePath = ExistingStoredKeyFor(fullPath);
             if (storagePath is null || !ExistsOnDisk(fullPath)) return false;
             var text = Note.ReadPlainText(fullPath);
             if (text is null) return false;
@@ -797,6 +797,25 @@ public sealed class History : IDisposable
 
     public IReadOnlyList<KeptEntry> AllEntriesWithMeta() => QueryEntriesWithMeta("");
 
+    public StoredEntry? EntryFor(string fullPath)
+    {
+        lock (_dbLock)
+        {
+            var key = ExistingStoredKeyFor(fullPath);
+            if (key is null) return null;
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "SELECT path, used, app FROM item WHERE path = @path";
+            cmd.Parameters.AddWithValue("@path", key);
+            using var reader = cmd.ExecuteReader();
+            if (!reader.Read()) return null;
+            var rel = reader.GetString(0);
+            var abs = AbsolutePath(rel);
+            if (!ExistsOnDisk(abs)) return null;
+            var app = reader.IsDBNull(2) ? null : reader.GetString(2);
+            return new StoredEntry(abs, rel, reader.GetDouble(1), app);
+        }
+    }
+
     public string? WordsOf(string fullPath)
     {
         lock (_dbLock)
@@ -970,13 +989,20 @@ public sealed class History : IDisposable
         }
     }
 
-    public void Remove(string fullPath)
+    public bool Remove(string fullPath, bool requireMissing = false)
     {
         lock (_dbLock)
         {
-            var key = StoredKeyFor(fullPath);
-            if (key is null) return;
-            RemoveByRelativePath(key);
+            var requestedKey = StoredKeyFor(fullPath);
+            var key = ExistingStoredKeyFor(fullPath);
+            if (key is null) return false;
+            if (requireMissing && requestedKey is not null &&
+                !string.Equals(key, requestedKey, StringComparison.Ordinal) &&
+                ExistsOnDisk(AbsolutePath(key)))
+            {
+                return false;
+            }
+            return RemoveByRelativePath(key);
         }
     }
 
@@ -1270,6 +1296,25 @@ public sealed class History : IDisposable
 
     private static string StoredPathKey(string storedPath) => storedPath.ToUpperInvariant();
 
+    private string? ExistingStoredKeyFor(string fullPath)
+    {
+        var desired = StoredKeyFor(fullPath);
+        if (desired is null) return null;
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT path FROM item WHERE path_key = @pathKey";
+        cmd.Parameters.AddWithValue("@pathKey", StoredPathKey(desired));
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            var stored = reader.GetString(0);
+            if (string.Equals(stored, desired, StringComparison.OrdinalIgnoreCase))
+            {
+                return stored;
+            }
+        }
+        return null;
+    }
+
     private void EnsurePathKeys()
     {
         var missing = new List<(long Id, string Path)>();
@@ -1314,7 +1359,7 @@ public sealed class History : IDisposable
 
     private static bool ExistsOnDisk(string fullPath) => File.Exists(fullPath) || Directory.Exists(fullPath);
 
-    private void RemoveByRelativePath(string rel)
+    private bool RemoveByRelativePath(string rel)
     {
         using var tx = _db.BeginTransaction();
         using (var delFts = _db.CreateCommand())
@@ -1324,14 +1369,16 @@ public sealed class History : IDisposable
             delFts.Parameters.AddWithValue("@path", rel);
             delFts.ExecuteNonQuery();
         }
+        int removed;
         using (var delItem = _db.CreateCommand())
         {
             delItem.Transaction = tx;
             delItem.CommandText = "DELETE FROM item WHERE path = @path";
             delItem.Parameters.AddWithValue("@path", rel);
-            delItem.ExecuteNonQuery();
+            removed = delItem.ExecuteNonQuery();
         }
         tx.Commit();
+        return removed > 0;
     }
 
     private void Execute(string sql)
