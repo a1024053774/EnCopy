@@ -13,6 +13,25 @@ enum Inbox { static var folder: URL! }
 
 struct CheckFailed: Error { let message: String }
 
+
+/// A test gate that, once open, lets every recognition worker through. A
+/// semaphore cannot do that: a second restored picture would consume the one
+/// signal meant for the picture under test.
+final class OpenGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var open = false
+    func wait() {
+        while true {
+            lock.lock(); let done = open; lock.unlock()
+            if done { return }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+    }
+    func release() {
+        lock.lock(); open = true; lock.unlock()
+    }
+}
+
 @MainActor final class Checks {
     let root: URL
     let pasteboard = NSPasteboard.withUniqueName()
@@ -406,6 +425,8 @@ struct CheckFailed: Error { let message: String }
         try checkImagesInBasket()
         try checkOCRProcess()
         try checkFirstOCRTimeout()
+        try checkOCRSearchRefresh()
+        try checkPutBackImageReadState()
         try checkLargeTIFF()
         try checkHiddenMouseSkip()
         try checkBasketCache()
@@ -1229,6 +1250,15 @@ struct CheckFailed: Error { let message: String }
         let moved = HiddenMouseState(mouse: NSPoint(x: 11, y: 10), configuration: 1, liveCount: 1)
         try check(!shouldSkipHiddenTick(state: moved, last: state, hotZoneSince: nil, hasOpenGaps: false),
                   "A moved pointer is looked at again")
+        let changed = HiddenMouseState(mouse: state.mouse, configuration: 2, liveCount: state.liveCount)
+        try check(!shouldSkipHiddenTick(state: changed, last: state, hotZoneSince: nil, hasOpenGaps: false),
+                  "A screen, Space or mouse-setting change is looked at again")
+        let fullScreen = FullScreen.showLineOver
+        let version = MouseConfiguration.version
+        FullScreen.showLineOver = !fullScreen
+        defer { FullScreen.showLineOver = fullScreen }
+        try check(MouseConfiguration.version != version,
+                  "Changing full-screen behavior wakes hidden mouse ticks")
     }
 
     /// T-115: a cleanup batch forgets its rows in one history operation.
@@ -1271,6 +1301,85 @@ struct CheckFailed: Error { let message: String }
         try check(cached.basketCacheRevision != second, "Forgetting a row invalidates reused basket rows")
     }
 
+
+    /// T-118: when OCR arrives while the line is down and a search is
+    /// underway, the visible search results and an open basket list both
+    /// recompute without a manual objectWillChange send.
+    func checkOCRSearchRefresh() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        UserDefaults.standard.set(true, forKey: "soundOff")
+        let saved = Inbox.folder
+        defer { Inbox.folder = saved }
+        Inbox.folder = DataFolder.url.appendingPathComponent("OCR refresh shots", isDirectory: true)
+
+        func refreshLine(_ name: String, gate: OpenGate) -> Line {
+            let reader = SearchIndex(recognitionTimeout: 2, recognizeImage: { _ in
+                gate.wait()
+                return "lantern hidden words"
+            }, cancelRecognition: {})
+            let history = History(file: root.appendingPathComponent(name))
+            let line = Line(pasteboard: pasteboard, desktop: root, history: history, search: reader)
+            line.maxItems = 100; line.visibleCount = 8; line.revealed = true
+            return line
+        }
+
+        let gate = OpenGate()
+        let line = refreshLine("ocr-refresh-line.sqlite", gate: gate)
+        let shot = try png("Arrival line shot.png", in: Inbox.folder)
+        _ = line.hang(shot, quietly: true)
+        line.query = "lantern"
+        pump(0.1)
+        try check(!line.shown.map(\.url).contains(shot), "Before recognition the line search does not show the picture")
+        var refreshes = 0
+        let token = line.objectWillChange.sink { refreshes += 1 }
+        gate.release()
+        for _ in 0..<80 where line.matchCount != 1 { pump(0.05) }
+        try check(line.shown.map(\.url).contains(shot) && line.matchCount == 1 && refreshes > 0,
+                  "Recognized words arriving during a search show the line card")
+        withExtendedLifetime(token) {}
+
+        let basketGate = OpenGate()
+        let basket = refreshLine("ocr-refresh-basket.sqlite", gate: basketGate)
+        let basketShot = try png("Arrival basket shot.png", in: Inbox.folder)
+        _ = basket.hang(basketShot, quietly: true)
+        basket.query = "lantern"
+        basket.openBasket()
+        pump(0.1)
+        try check(!basket.basketRows.map(\.url).contains(basketShot), "Before recognition the basket list does not show the picture")
+        basketGate.release()
+        for _ in 0..<80 where !basket.basketRows.map(\.url).contains(basketShot) { pump(0.05) }
+        try check(basket.basketRows.map(\.url).contains(basketShot),
+                  "Recognized words arriving during a search update the open basket list")
+    }
+
+    /// T-118: putting a cleared batch back preserves whether a picture had
+    /// finished recognition. Never-read is still due for backfill; read but
+    /// empty is not.
+    func checkPutBackImageReadState() throws {
+        let saved = Inbox.folder
+        defer { Inbox.folder = saved }
+        Inbox.folder = DataFolder.url.appendingPathComponent("Putback OCR shots", isDirectory: true)
+        let history = History(file: root.appendingPathComponent("putback-ocr.sqlite"))
+        let clearing = Clearing(folder: root.appendingPathComponent("putback-ocr-cleared", isDirectory: true))
+        let unread = try png("Never read.png", in: Inbox.folder)
+        let empty = try png("Read empty.png", in: Inbox.folder)
+        history.recordImage(unread, text: nil)
+        history.recordImage(empty, text: "", recognized: true)
+        try check(history.imageReadModified(unread) == nil && history.imageReadModified(empty) != nil,
+                  "The fixture starts with one unread picture and one read empty picture")
+        guard let batch = clearing.clear([unread, empty], reason: "manual", history: history) else {
+            throw CheckFailed(message: "Nothing was cleared")
+        }
+        let unreadEntry = batch.entries.first { $0.path.hasSuffix("Never read.png") }
+        let emptyEntry = batch.entries.first { $0.path.hasSuffix("Read empty.png") }
+        try check(unreadEntry?.words == nil, "A never-read picture keeps no words marker in its clearing entry")
+        try check(emptyEntry?.words != nil, "A read picture with no text keeps its completion marker")
+        let back = clearing.putBack(batch.id, history: history)
+        try check(back.count == 2 && history.imageReadModified(unread) == nil,
+                  "A never-read picture put back is still waiting for recognition")
+        try check(history.imageReadModified(empty) != nil,
+                  "A read empty picture put back is not read again")
+    }
 
     /// T-113: a large uncompressed TIFF inside the pixel limit is not thrown
     /// away only because its uncompressed bytes pass the PNG byte limit.
@@ -1403,7 +1512,11 @@ struct CheckFailed: Error { let message: String }
         try check(history.imageReadModified(written) != nil && history.imageReadModified(older) == nil && history.imageReadModified(newer) == nil,
                   "Opening an old history marks rows that already have words as read")
         let backfillCalls = NSMutableArray()
+        let backfillLock = NSLock()
+        var backfillActive = 0, backfillMostActive = 0
         let reader = SearchIndex(recognitionTimeout: 1, firstRecognitionTimeout: 1, recognizeImage: { url in
+            backfillLock.lock(); backfillActive += 1; backfillMostActive = max(backfillMostActive, backfillActive); backfillLock.unlock()
+            defer { backfillLock.lock(); backfillActive -= 1; backfillLock.unlock() }
             backfillCalls.add(url.lastPathComponent)
             return "backfill " + url.lastPathComponent
         }, cancelRecognition: {})
@@ -1414,6 +1527,7 @@ struct CheckFailed: Error { let message: String }
         try check(order == [newer.lastPathComponent, older.lastPathComponent]
                   && history.words(of: newer)?.contains("backfill") == true && history.words(of: older)?.contains("backfill") == true,
                   "Unread pictures in the history are caught up newest first and marked")
+        try check(backfillMostActive == 1, "Unread pictures are caught up one at a time")
         let againCalls = NSMutableArray()
         let againReader = SearchIndex(recognitionTimeout: 1, firstRecognitionTimeout: 1, recognizeImage: { url in
             againCalls.add(url.lastPathComponent)

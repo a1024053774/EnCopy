@@ -86,3 +86,4 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 - Mac 性能优化：[T-115 清理 500 行不再逐行查文字和逐行开事务](tickets/T-115-batch-clear.md)。
 - Mac 性能优化：[T-116 Finder 里的图不等识图，先按名字搜得到](tickets/T-116-finder-name-index.md)。
 - Mac 性能优化：[T-117 每次启动后的第一张识图给足冷启动时间](tickets/T-117-first-ocr-timeout.md)。
+- Mac 性能优化：[T-118 审查发现的识图、刷新和隐藏计时问题逐项核对](tickets/T-118-review-fixes.md)。

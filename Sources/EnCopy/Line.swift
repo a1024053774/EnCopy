@@ -7,6 +7,14 @@ import os
 
 let log = Logger(subsystem: "app.encopy.EnCopy", category: "line")
 
+/// Bumped whenever screens, spaces, the menu bar or full-screen behavior
+/// changes the meaning of a mouse position. It is a process-wide input of
+/// HiddenMouseState because settings windows can change it while the app
+/// delegate's hidden mouse timer is asleep.
+enum MouseConfiguration {
+    nonisolated(unsafe) static var version = 0
+}
+
 /// What must stay the same before a hidden mouse tick with an unmoved
 /// pointer can be skipped: where the pointer is, the screens/settings
 /// version, and whether anything hangs that could be revealed.

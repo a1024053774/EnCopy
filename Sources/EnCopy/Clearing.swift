@@ -48,8 +48,12 @@ final class Clearing {
             do {
                 try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let info = kept[url.standardizedFileURL.path]
+                var words = isText(url) ? nil : (wordsByPath[url.standardizedFileURL.path] ?? history.words(of: url))
+                if !isText(url), !isFileList(url), !isFile(url), history.imageReadModified(url) == nil {
+                    words = nil
+                }
                 let entry = Entry(path: path, used: (info?.used ?? now).timeIntervalSince1970, app: info?.app,
-                                  words: isText(url) ? nil : (wordsByPath[url.standardizedFileURL.path] ?? history.words(of: url)), shrunk: info?.shrunk ?? false)
+                                  words: words, shrunk: info?.shrunk ?? false)
                 try fm.moveItem(at: url, to: target)
                 entries.append(entry)
                 moved.append(url)
@@ -108,7 +112,7 @@ final class Clearing {
             } else if isFileList(to) {
                 history.recordFileList(to, app: entry.app)
             } else {
-                history.recordImage(to, text: entry.words ?? "")
+                history.recordImage(to, text: entry.words)
                 history.setApp(to, entry.app)
             }
             history.setUsed(to, Date(timeIntervalSince1970: entry.used))
