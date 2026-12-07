@@ -286,6 +286,28 @@ public static class Program
         var oneDword = BitConverter.GetBytes(1);
         Check(WithMoveableGlobal(zeroDword, Win32ClipboardBackend.IsZeroDwordGlobal), "DWORD 0 detected as privacy blocked");
         Check(!WithMoveableGlobal(oneDword, Win32ClipboardBackend.IsZeroDwordGlobal), "DWORD 1 allowed");
+
+        // 8K 24bpp DIB 的未压缩字节数会超过 64 MB PNG 上限，但像素数低于产品上限，仍必须完成 BMP→PNG 转换
+        const int width = 7680;
+        const int height = 4320;
+        int rowBytes = ((width * 3) + 3) & ~3;
+        int pixelBytes = rowBytes * height;
+        var dib8k = new byte[40 + pixelBytes];
+        BitConverter.GetBytes(40).CopyTo(dib8k, 0);
+        BitConverter.GetBytes(width).CopyTo(dib8k, 4);
+        BitConverter.GetBytes(height).CopyTo(dib8k, 8);
+        BitConverter.GetBytes((ushort)1).CopyTo(dib8k, 12);
+        BitConverter.GetBytes((ushort)24).CopyTo(dib8k, 14);
+        BitConverter.GetBytes(pixelBytes).CopyTo(dib8k, 20);
+        var dibReader = typeof(Win32ClipboardBackend).GetMethod(
+            "ReadDibAsPngFromGlobal",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        Check(dibReader is not null, "ReadDibAsPngFromGlobal reflection target exists");
+        var converted8k = WithMoveableGlobal(dib8k, hMem =>
+            (byte[]?)dibReader!.Invoke(null, new object?[] { hMem }));
+        Check(converted8k is { Length: > 8 } &&
+              converted8k[0] == 0x89 && converted8k[1] == 0x50 && converted8k[2] == 0x4E && converted8k[3] == 0x47,
+            "8K DIB larger than 64 MB still converts to PNG");
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -321,6 +343,10 @@ public static class Program
 
         line.Query = "menu";
         Check(line.ShownItems.Count == 1 && line.ShownItems[0].FullText.Contains("Menú"), "Diacritic & case folded trigram search matches Menú");
+        var menuPath = line.ShownItems[0].FilePath;
+        var menuFound = history.Search(SearchText.Words("menu"), [menuPath.ToUpperInvariant()], limit: 20);
+        Check(menuFound.OnLine.Contains(Path.GetFullPath(menuPath)) && menuFound.Basket.Count == 0 && menuFound.BasketTotal == 0,
+            "Search excludes on-line path from basket while still reporting it on line");
 
         line.Query = "周会 进度表";
         Check(line.ShownItems.Count == 1, "Combined short + long words match expected note");
@@ -345,6 +371,45 @@ public static class Program
         line.Query = "DeepHistoryNeedle999";
         Check(line.MatchCount == 1 && line.ShownItems.Count == line.MatchCount && line.ShownItems[0].FullText.Contains("DeepHistoryNeedle999"),
             $"Search beyond 500 items must return matched item (MatchCount={line.MatchCount}, ShownItems={line.ShownItems.Count})");
+
+        string[] names = ["t102-online.txt", "t102-first.txt", "t102-stale-before.txt", "t102-second.txt", "t102-stale-after.txt"];
+        var paths = names.Select(n => Path.Combine(notesDir, n)).ToArray();
+        for (int i = 0; i < paths.Length; i++)
+        {
+            File.WriteAllText(paths[i], $"NeedleT102XYZ {i}", new UTF8Encoding(false));
+            history.Record(paths[i], $"NeedleT102XYZ {i}", baseUtc.AddMinutes(20 - i));
+        }
+        File.Delete(paths[2]);
+        File.Delete(paths[4]);
+        var paged = history.Search(SearchText.Words("NeedleT102XYZ"), [paths[0]], limit: 2);
+        Check(paged.OnLine.Contains(Path.GetFullPath(paths[0])), "Paged search reports exact on-line key");
+        Check(paged.Basket.Count == 2 && paged.Basket[0].Equals(paths[1], StringComparison.OrdinalIgnoreCase) && paged.Basket[1].Equals(paths[3], StringComparison.OrdinalIgnoreCase),
+            "Paged search skips stale rows before filling the page in recency order");
+        Check(paged.BasketTotal == 3, $"Paged search preserves legacy total semantics including stale rows after the filled page (got {paged.BasketTotal})");
+        Check(!history.Contains(paths[2]) && history.Contains(paths[4]), "Paged search prunes only stale rows scanned before the page filled");
+        var unlimited = history.Search(SearchText.Words("NeedleT102XYZ"), [paths[0]], limit: int.MaxValue);
+        Check(unlimited.Basket.Count == 2 && unlimited.BasketTotal == 2 && unlimited.OnLine.Count == 1,
+            "Unlimited search scans once and counts only existing basket rows");
+
+        var casePath = Path.Combine(notesDir, "t102-case-dup.txt");
+        var caseVariant = Path.Combine(notesDir, "T102-CASE-DUP.TXT");
+        File.WriteAllText(casePath, "NeedleT102CASE", new UTF8Encoding(false));
+        history.Record(casePath, "NeedleT102CASE", baseUtc.AddMinutes(30));
+        history.Record(caseVariant, "NeedleT102CASE", baseUtc.AddMinutes(29));
+        var caseMatches = history.Search(SearchText.Words("NeedleT102CASE"), [caseVariant], limit: 10);
+        Check(caseMatches.Basket.Count == 0 && caseMatches.BasketTotal == 0 && caseMatches.OnLine.Count == 1,
+            "Search excludes every case-variant row of an on-line path");
+
+        var asciiCasePath = Path.Combine(notesDir, "t102-sample-fold.txt");
+        var longSPath = Path.Combine(notesDir, "t102-ſample-fold.txt");
+        File.WriteAllText(asciiCasePath, "NeedleT102FOLD ascii", new UTF8Encoding(false));
+        File.WriteAllText(longSPath, "NeedleT102FOLD long-s", new UTF8Encoding(false));
+        history.Record(asciiCasePath, "NeedleT102FOLD ascii", baseUtc.AddMinutes(31));
+        history.Record(longSPath, "NeedleT102FOLD long-s", baseUtc.AddMinutes(30));
+        var foldMatches = history.Search(SearchText.Words("NeedleT102FOLD"), [asciiCasePath], limit: 10);
+        Check(foldMatches.OnLine.Count == 1 && foldMatches.Basket.Count == 1 && foldMatches.BasketTotal == 1 &&
+            foldMatches.Basket[0].Equals(longSPath, StringComparison.OrdinalIgnoreCase),
+            "Search does not treat a long-s path as the same ordinal-ignore-case on-line path");
     }
 
     private static void TestKeyboardAndImeRouting()
@@ -1180,6 +1245,14 @@ public static class Program
         Check(Localization.L("Copied. Press Ctrl+V to paste.") == "已复制，按 Ctrl+V 粘贴", "Simplified Chinese copy matches");
         Check(Localization.Format("Basket {0}", 4) == "篮子 4 件", "Chinese basket format matches");
         Check(Localization.Format("{0} of {1}", 3, 10) == "3 / 10", "Chinese count format matches");
+
+        var dbError = App.HistoryDatabaseErrorText(new IOException("locked"));
+        Check(dbError.Contains(DataFolder.HistoryDatabasePath, StringComparison.OrdinalIgnoreCase) && dbError.Contains("详情：", StringComparison.Ordinal),
+            "Chinese history database startup error is explicit and includes path/details");
+        Localization.SetLanguageOverride("en");
+        dbError = App.HistoryDatabaseErrorText(new IOException("locked"));
+        Check(dbError.Contains(DataFolder.HistoryDatabasePath, StringComparison.OrdinalIgnoreCase) && dbError.Contains("Close any program", StringComparison.Ordinal),
+            "English history database startup error is explicit and includes path/recovery");
     }
 
     private static void TestSettingsAndNoteParsing()
@@ -2182,6 +2255,14 @@ public static class Program
         var textSharePayload = WindowsShareService.BuildPayload([line.ShownItems[1]]);
         Check(textSharePayload.PlainText == line.ShownItems[1].FullText && textSharePayload.FilePaths.Count == 0,
             $"Single text note share must omit internal .txt file path (count={textSharePayload.FilePaths.Count})");
+        var productType = Microsoft.Win32.Registry.GetValue(
+            @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\ProductOptions",
+            "ProductType",
+            null) as string;
+        var expectedShareSupported = !string.Equals(productType, "ServerNT", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(productType, "LanmanNT", StringComparison.OrdinalIgnoreCase);
+        Check(WindowsShareService.IsSupported == expectedShareSupported,
+            $"Share support gate must match ProductType={productType ?? "<missing>"}");
 
         // 审查回归 6（P3）：悬停放大窗顶部必须位于搜索框底边之下，绝不遮挡 SearchShell
         double zoomTop = HoverZoomController.ComputeZoomWindowTopDip(workTopDip: 30, panelContentBottomDip: 298, workHeightDip: 1010, zoomWindowHeightDip: 260);
@@ -2389,6 +2470,52 @@ public static class Program
         File.WriteAllText(basketNewerPath, "basket newer title\nBASKETNEWER");
         history.Record(basketPath, usedAt: DateTime.Now.AddMinutes(-2));
         history.Record(basketNewerPath, usedAt: DateTime.Now.AddMinutes(-1));
+
+        string caseOriginalPath = Path.Combine(DataFolder.NotesFolder, "external case note.txt");
+        string caseUpperPath = Path.Combine(DataFolder.NotesFolder, "EXTERNAL CASE NOTE.TXT");
+        File.WriteAllText(caseOriginalPath, "case old title\nCASEOLD");
+        history.Record(caseOriginalPath, usedAt: DateTime.Now.AddMinutes(-3));
+        File.WriteAllText(caseUpperPath, "case new title\nCASEUPDATED");
+        Check(history.RefreshTextContent(caseUpperPath),
+            "External save through a case-only renamed note path must refresh the existing history entry");
+        string? caseIndexed = history.WordsOf(caseOriginalPath);
+        Check(caseIndexed is not null && caseIndexed.Contains("caseupdated", StringComparison.Ordinal) && !caseIndexed.Contains("caseold", StringComparison.Ordinal),
+            "Case-only renamed note refresh updates the full-text index");
+        File.Delete(caseUpperPath);
+        Check(history.Remove(caseUpperPath, requireMissing: true),
+            "Deleting a case-only renamed note path must remove the existing history entry");
+        Check(!history.Remove(Path.Combine(DataFolder.NotesFolder, "never-recorded.txt.tmp")),
+            "Removing a watcher temporary path that was never recorded must report no history row removed");
+
+        string caseLowerImagePath = @"C:\EnCopyCaseProbe\image.png";
+        string caseUpperImagePath = @"C:\EnCopyCaseProbe\IMAGE.PNG";
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={DataFolder.HistoryDatabasePath}"))
+        {
+            db.Open();
+            using var insert = db.CreateCommand();
+            insert.CommandText = """
+                INSERT INTO item (path, hash, modified, used, path_key) VALUES
+                (@lower, @lowerHash, 0, 0, @pathKey),
+                (@upper, @upperHash, 0, 0, @pathKey)
+                """;
+            insert.Parameters.AddWithValue("@lower", caseLowerImagePath);
+            insert.Parameters.AddWithValue("@upper", caseUpperImagePath);
+            insert.Parameters.AddWithValue("@lowerHash", new byte[] { 1 });
+            insert.Parameters.AddWithValue("@upperHash", new byte[] { 2 });
+            insert.Parameters.AddWithValue("@pathKey", caseLowerImagePath.ToUpperInvariant());
+            insert.ExecuteNonQuery();
+        }
+        Check(history.Contains(caseLowerImagePath) && history.Contains(caseUpperImagePath),
+            "Case-sensitive history probe rows must both be present");
+        Check(history.Remove(caseUpperImagePath),
+            "Removing one case variant must remove its exact history row");
+        Check(history.Contains(caseLowerImagePath),
+            "Removing one case variant must keep the other variant's history row");
+        Check(!history.Contains(caseUpperImagePath),
+            "Removing one case variant must not keep the removed exact row");
+        Check(history.Remove(caseLowerImagePath),
+            "Case-sensitive history probe cleanup must remove the remaining exact row");
+
         var mdBefore = line.ShownItems.First(n => string.Equals(n.FilePath, mdPath, StringComparison.OrdinalIgnoreCase));
         var codeBefore = line.ShownItems.First(n => string.Equals(n.FilePath, codePath, StringComparison.OrdinalIgnoreCase));
         line.PickCard(mdBefore, extendSelection: false);
@@ -2399,10 +2526,18 @@ public static class Program
             "Quick Look starts with the old note text");
         var quickLookWindow = new QuickLookWindow(quickLook!, line.Theme, new DipRect(0, 0, 1280, 800));
 
-        using var watcher = new NoteWatcher(DataFolder.NotesFolder, () =>
+        using var watcher = new NoteWatcher(DataFolder.NotesFolder, paths =>
         {
-            line.RefreshNotes();
-            line.PruneMissingFromLine();
+            if (paths is null)
+            {
+                line.RefreshNotes();
+                line.PruneMissingFromLine();
+            }
+            else
+            {
+                line.RefreshNotes(paths);
+                line.PruneMissingFromLine(paths);
+            }
         });
         watcher.Start();
 
@@ -2682,6 +2817,12 @@ public static class Program
             WritePatternPng(bigImgPath, 1400, 980);
             long origByteLen = new FileInfo(bigImgPath).Length;
             history.RecordImage(bigImgPath, ocrWords: "报销凭证号 INV998877", pngBytesForHash: File.ReadAllBytes(bigImgPath), usedAt: DateTime.UtcNow.AddDays(-5), appName: @"C:\Windows\System32\mspaint.exe");
+            var parallelImgA = Path.Combine(DataFolder.ScreenshotsFolder, "ParallelOriginalA.png");
+            var parallelImgB = Path.Combine(DataFolder.ScreenshotsFolder, "ParallelOriginalB.png");
+            WritePatternPng(parallelImgA, 900, 700);
+            WritePatternPng(parallelImgB, 920, 720);
+            history.RecordImage(parallelImgA, ocrWords: "parallel retention A", pngBytesForHash: File.ReadAllBytes(parallelImgA), usedAt: DateTime.UtcNow.AddDays(-5), appName: @"C:\Windows\System32\mspaint.exe");
+            history.RecordImage(parallelImgB, ocrWords: "parallel retention B", pngBytesForHash: File.ReadAllBytes(parallelImgB), usedAt: DateTime.UtcNow.AddDays(-5), appName: @"C:\Windows\System32\mspaint.exe");
 
             var oldNotePath = Path.Combine(DataFolder.NotesFolder, "OldYearNote.txt");
             File.WriteAllText(oldNotePath, "Note from two years ago", new UTF8Encoding(false));
@@ -2691,6 +2832,8 @@ public static class Program
             Check(retPlan.ShrunkPaths.Any(p => string.Equals(p, bigImgPath, StringComparison.OrdinalIgnoreCase)),
                 "Retention shrinks private image when total unshrunk originals exceed OriginalsCapBytes");
             Check(history.IsShrunk(bigImgPath), "Shrunk image marked shrunk=1 in History");
+            Check(retPlan.ShrunkPaths.Count >= 2 && retPlan.ShrunkPaths.All(history.IsShrunk),
+                "Retention parallel shrink batch processes at least two independent images and marks each shrunk row");
 
             using (var shrunkStream = File.OpenRead(bigImgPath))
             {
@@ -2920,6 +3063,19 @@ public static class Program
             Check(searchIndex.BackendRecognitionCount == 2,
                 $"Expected cached image to skip duplicate OCR, got {searchIndex.BackendRecognitionCount}");
 
+            // 周期扫描先用轻量缓存指纹过滤：已识字且未修改的图片不进 OCR worker
+            searchIndex.ScanUnindexedImages();
+            searchIndex.FlushAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            Check(searchIndex.BackendRecognitionCount == 2,
+                $"Expected scan to skip OCR-indexed unmodified images, got {searchIndex.BackendRecognitionCount}");
+
+            // 外部图片内容/时间戳变化后仍会被周期扫描重新识字
+            WriteTextBannerPng(extImgPath, "海边日落 POSTER77", "外部图样本");
+            searchIndex.ScanUnindexedImages();
+            searchIndex.FlushAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+            Check(searchIndex.BackendRecognitionCount == 3,
+                $"Expected scan to re-OCR modified image, got {searchIndex.BackendRecognitionCount}");
+
             // 按中文词与英文词均能搜中并标「图中文字」
             line.Query = "晾衣绳";
             Check(line.ShownItems.Any(n => string.Equals(n.FilePath, ownImgPath, StringComparison.OrdinalIgnoreCase)) &&
@@ -3035,10 +3191,34 @@ public static class Program
             scriptedBackend.SetLanguages(["en-US", "zh-Hans-CN"]);
             using (var idxZh = new SearchIndex(history, backend: scriptedBackend, cachePath: cacheFile))
             {
-                idxZh.Enqueue(retryImgPath);
+                idxZh.ScanUnindexedImages();
                 idxZh.FlushAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
                 Check(history.OcrWordsOf(retryImgPath) == "ZH_UPGRADED_WORDS",
                     $"Installing zh-Hans-CN must invalidate en-only cache and re-index original image, got '{history.OcrWordsOf(retryImgPath)}'");
+            }
+
+            // 英文 OCR 对中文图留下空串、之后又被缩图时，补装中文包仍要通过周期扫描重试
+            var emptyOcrImgPath = Path.Combine(DataFolder.ScreenshotsFolder, "Clipboard 2026-11-27 at 04.06.00.png");
+            WriteTextBannerPng(emptyOcrImgPath, " empty OCR fixture ", "第二行", width: 1400, height: 920);
+            history.RecordImage(emptyOcrImgPath, ocrWords: null, pngBytesForHash: File.ReadAllBytes(emptyOcrImgPath), usedAt: DateTime.UtcNow.AddMinutes(-10));
+            scriptedBackend.SetLanguages(["en-US"]);
+            using (var idxEmptyEn = new SearchIndex(history, backend: scriptedBackend, cachePath: cacheFile))
+            {
+                scriptedBackend.EmptyNextCall = true;
+                idxEmptyEn.Enqueue(emptyOcrImgPath);
+                idxEmptyEn.FlushAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                Check(history.OcrWordsOf(emptyOcrImgPath) == string.Empty,
+                    $"Expected empty-string OCR result to be stored, got '{history.OcrWordsOf(emptyOcrImgPath)}'");
+            }
+            history.SetShrunk(emptyOcrImgPath, true);
+
+            scriptedBackend.SetLanguages(["en-US", "zh-Hans-CN"]);
+            using (var idxEmptyZh = new SearchIndex(history, backend: scriptedBackend, cachePath: cacheFile))
+            {
+                idxEmptyZh.ScanUnindexedImages();
+                idxEmptyZh.FlushAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                Check(history.OcrWordsOf(emptyOcrImgPath) == "ZH_UPGRADED_WORDS",
+                    $"Shrunk empty-OCR image must retry after language upgrade, got '{history.OcrWordsOf(emptyOcrImgPath)}'");
             }
         }
         finally
@@ -3330,6 +3510,31 @@ public static class Program
                 "Legacy byte-hashed image in History.sqlite must still match FindPictureHolding after upgrade");
             history.Remove(legacyPngPath);
             File.Delete(legacyPngPath);
+
+            // T-104 回归：私有图片吞入的像素哈希只算一次，但重复同图仍合并、不同图像仍分别入库
+            var hashProbeAPath = Path.Combine(rootTemp, "hash-probe-a.png");
+            WriteSamplePng(hashProbeAPath, 48, 32);
+            var hashProbeA = File.ReadAllBytes(hashProbeAPath);
+            var ingestA1 = history.IngestPrivateImage(hashProbeA, "HashProbe", ".png", DateTime.UtcNow, appName: null, ttlSeconds: null, twinWindowSeconds: 0);
+            var ingestA2 = history.IngestPrivateImage(hashProbeA, "HashProbe", ".png", DateTime.UtcNow.AddSeconds(30), appName: null, ttlSeconds: null, twinWindowSeconds: 0);
+            Check(ingestA1 is { IsNewFile: true } && ingestA2 is { IsNewFile: false } &&
+                string.Equals(ingestA1.FullPath, ingestA2.FullPath, StringComparison.OrdinalIgnoreCase),
+                "Re-ingesting the identical private image must reuse the same stored copy");
+            var hashProbeBPath = Path.Combine(rootTemp, "hash-probe-b.png");
+            WritePatternPng(hashProbeBPath, 49, 32);
+            var ingestB = history.IngestPrivateImage(File.ReadAllBytes(hashProbeBPath), "HashProbe", ".png", DateTime.UtcNow.AddSeconds(60), appName: null, ttlSeconds: null, twinWindowSeconds: 0);
+            Check(ingestB is { IsNewFile: true } &&
+                !string.Equals(ingestB.FullPath, ingestA1!.FullPath, StringComparison.OrdinalIgnoreCase),
+                "A different private image must still ingest as a separate stored copy");
+            foreach (var ingested in new[] { ingestA1!.FullPath, ingestB!.FullPath })
+            {
+                history.Remove(ingested);
+                File.Delete(ingested);
+            }
+            File.Delete(hashProbeAPath);
+            File.Delete(hashProbeBPath);
+            Check(Directory.GetFiles(DataFolder.ScreenshotsFolder, "HashProbe*.png").Length == 0,
+                "Hash probe copies must be cleaned before the dual-channel screenshot count assertion");
 
             // 同一张截图同时经由 Win+Shift+S（ScreenClippingHost.exe）写入剪贴板，即使 PNG 块字节不同（插入额外元数据块），像素一致也必须合并为同一件不挂双份
             var differentlyEncodedSamePixels = InjectPngTextChunk(fullPngBytes, "Software", "SnippingTool");
@@ -4307,6 +4512,7 @@ public static class Program
     {
         private IReadOnlyList<string> _langs;
         public bool FailNextCall { get; set; }
+        public bool EmptyNextCall { get; set; }
 
         public ScriptedOcrBackend(IReadOnlyList<string> langs) => _langs = langs;
 
@@ -4322,6 +4528,11 @@ public static class Program
             {
                 FailNextCall = false;
                 return Task.FromResult<string?>(null);
+            }
+            if (EmptyNextCall)
+            {
+                EmptyNextCall = false;
+                return Task.FromResult<string?>(string.Empty);
             }
             string words = preferredLanguageTag is not null && preferredLanguageTag.StartsWith("zh", StringComparison.OrdinalIgnoreCase)
                 ? "ZH_UPGRADED_WORDS"

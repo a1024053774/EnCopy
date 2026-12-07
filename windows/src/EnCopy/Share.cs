@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -34,6 +35,27 @@ public sealed class WindowsShareService : IDisposable
     private readonly DispatcherTimer _safetyTimer;
 
     public bool IsOpen { get; private set; }
+
+    // Microsoft lists the desktop share interop on Server SKUs as UWP-only; ServerNT/LanmanNT would show a dead menu item.
+    public static bool IsSupported
+    {
+        get
+        {
+            try
+            {
+                var productType = Registry.GetValue(
+                    @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\ProductOptions",
+                    "ProductType",
+                    null) as string;
+                return !string.Equals(productType, "ServerNT", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(productType, "LanmanNT", StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return true;
+            }
+        }
+    }
 
     public WindowsShareService()
     {

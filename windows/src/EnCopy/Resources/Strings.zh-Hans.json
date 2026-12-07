@@ -221,5 +221,7 @@
   "Typing with the basket open now also searches the cards still on the line; line matches are grouped at the top.": "打开篮子列表后打字，现在也会搜还挂在绳上的纸；绳上的匹配排在最上面一组。",
   "Opening EnCopy again brings back Settings, and Ctrl+W closes Settings, cleanup, what's-new windows and the rope.": "再打开一次 EnCopy 会带回设置；Ctrl+W 能关设置、清理、「新东西」小窗，也能收起绳子。",
   "You can set your own keys for card actions in Settings → Line. They only work while the rope is open, and none are set by default.": "可以在设置「晾衣绳」页给纸的动作自己设快捷键。它们只在绳子打开时有效，默认一个都没有。",
-  "When the rope is full, scroll or press Left and Right to keep going into the basket. Basket cards hang after a little Basket tag, and using one brings it back to the rope head.": "绳子挂满后，滚动或按左右方向键可以接着滑进篮子。篮子里的纸挂在「篮子」小吊牌后面，用了一张它就回到绳头。"
+  "When the rope is full, scroll or press Left and Right to keep going into the basket. Basket cards hang after a little Basket tag, and using one brings it back to the rope head.": "绳子挂满后，滚动或按左右方向键可以接着滑进篮子。篮子里的纸挂在「篮子」小吊牌后面，用了一张它就回到绳头。",
+  "History database unavailable": "历史数据库不可用",
+  "EnCopy can't open its history database.\n\n{0}\n\nClose any program holding it open, then start EnCopy again.\n\nDetails: {1}": "EnCopy 打不开历史数据库。\n\n{0}\n\n请关闭正在占用它的程序，然后重新启动 EnCopy。\n\n详情：{1}"
 }

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using Microsoft.Data.Sqlite;
 
 namespace EnCopy;
 
@@ -41,10 +42,15 @@ public partial class App : Application
     private bool _whatsNewQueued;
     private DispatcherTimer? _topHoverTimer;
     private DispatcherTimer? _expiryTimer;
+    private DispatcherTimer? _indexRefreshTimer;
     private readonly TopEdgeHoverTracker _hoverTracker = new();
     private readonly ForegroundAppTracker _foregroundTracker = new();
     private WinEventDelegate? _winEventDelegate;
     private IntPtr _foregroundHook;
+
+    public static string HistoryDatabaseErrorText(Exception ex) => Localization.Format("EnCopy can't open its history database.\n\n{0}\n\nClose any program holding it open, then start EnCopy again.\n\nDetails: {1}",
+        DataFolder.HistoryDatabasePath,
+        ex.Message);
 
     private delegate void WinEventDelegate(
         IntPtr hWinEventHook,
@@ -78,7 +84,20 @@ public partial class App : Application
         _settingsStore.Save(_settings);
         ScreenPlacement.SetLineSize(_settings.NormalizedLineSize);
         _onboardingPending = !_settings.RecordingExplained && !IsInChecksRunner();
-        _history = new History();
+        try
+        {
+            _history = new History();
+        }
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(
+                HistoryDatabaseErrorText(ex),
+                Localization.L("History database unavailable"),
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            Shutdown();
+            return;
+        }
         _line = new Line(_history, keepOnLine: _settings.NormalizedKeepOnLine)
         {
             Theme = _settings.GetActiveTheme(),
@@ -91,11 +110,13 @@ public partial class App : Application
 
         _line.ClearExpired();
 
+        _indexRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _indexRefreshTimer.Tick += (_, _) => FlushIndexRefresh();
         _searchIndex = new SearchIndex(
             _history,
             onImageIndexed: _ => Dispatcher.BeginInvoke(
                 DispatcherPriority.Background,
-                new Action(() => _line?.RefreshAfterIndexUpdate())));
+                new Action(ScheduleIndexRefresh)));
         _searchIndex.ScanUnindexedImages();
         RunRetentionIfDue();
 
@@ -165,7 +186,7 @@ public partial class App : Application
 
         _noteWatcher = new NoteWatcher(
             DataFolder.NotesFolder,
-            () => Dispatcher.BeginInvoke(new Action(HandleNotesFolderChanged)));
+            paths => Dispatcher.BeginInvoke(new Action(() => HandleNotesFolderChanged(paths))));
         _noteWatcher.Start();
 
         WindowsUpdater.Shared.Configure(_settings, SaveAndApplySettings, () => _panel is not { IsSummoned: true });
@@ -259,13 +280,39 @@ public partial class App : Application
         QueueWhatsNewWhenReady();
     }
 
-    private void HandleNotesFolderChanged()
+    private void ScheduleIndexRefresh()
+    {
+        if (_panel is not { IsSummoned: true } || _indexRefreshTimer is null || _indexRefreshTimer.IsEnabled)
+        {
+            return;
+        }
+        _indexRefreshTimer.Start();
+    }
+
+    private void FlushIndexRefresh()
+    {
+        _indexRefreshTimer?.Stop();
+        if (_panel is { IsSummoned: true })
+        {
+            _line?.RefreshAfterIndexUpdate();
+        }
+    }
+
+    private void HandleNotesFolderChanged(IReadOnlyList<string>? changedPaths)
     {
         if (_line is null) return;
-        var missing = _line.MissingNotePaths();
-        var refreshed = _line.RefreshNotes();
-        _line.PruneMissingFromLine();
-        _line.PruneMissingBasketNotes();
+        var missing = changedPaths is null ? _line.MissingNotePaths() : _line.MissingNotePaths(changedPaths);
+        var refreshed = changedPaths is null ? _line.RefreshNotes() : _line.RefreshNotes(changedPaths);
+        if (changedPaths is null)
+        {
+            _line.PruneMissingFromLine();
+            _line.PruneMissingBasketNotes();
+        }
+        else
+        {
+            _line.PruneMissingFromLine(changedPaths);
+            _line.PruneMissingBasketNotes(changedPaths);
+        }
         if (missing.Count > 0)
         {
             _panel?.CloseQuickLookForPaths(missing);

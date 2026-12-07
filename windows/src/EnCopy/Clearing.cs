@@ -338,7 +338,7 @@ public static class Retention
                     continue;
                 }
                 // 尚未完成首次原图 OCR（ocr_text IS NULL）且系统有可用识字引擎时暂缓缩小，保证先存原图文字再缩图
-                bool canShrink = !hasOcrEngine || history.OcrWordsOf(full) is not null;
+                bool canShrink = !hasOcrEngine || item.OcrIndexed;
                 if (ageSeconds > OriginalImageDays * 86400.0 && canShrink)
                 {
                     shrunk.Add(full);
@@ -383,9 +383,30 @@ public static class Retention
         {
             history.Remove(m);
         }
-        foreach (var imgPath in plan.ShrunkPaths)
+        var shrinkGroups = plan.ShrunkPaths
+            .GroupBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.ToArray())
+            .ToArray();
+        if (shrinkGroups.Length == 1)
         {
-            ShrinkImageInPlace(imgPath, history);
+            foreach (var imgPath in shrinkGroups[0])
+            {
+                ShrinkImageInPlace(imgPath, history);
+            }
+        }
+        else if (shrinkGroups.Length > 1)
+        {
+            var options = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = Math.Max(1, Math.Min(4, Environment.ProcessorCount - 1))
+            };
+            Parallel.ForEach(shrinkGroups, options, group =>
+            {
+                foreach (var imgPath in group)
+                {
+                    ShrinkImageInPlace(imgPath, history);
+                }
+            });
         }
         if (plan.ExpiredPaths.Count > 0)
         {

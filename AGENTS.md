@@ -47,6 +47,7 @@ Windows 版全部源码、测试、构建产物和脚本放在 `windows/` 下，
 | 退出开发版，删掉它的设置和数据文件夹 | `powershell -ExecutionPolicy Bypass -File windows/scripts/clean-dev.ps1` |
 | 给本机构建一个固定的自签名证书，每台机器跑一次 | `powershell -ExecutionPolicy Bypass -File windows/scripts/make-signing-identity.ps1` |
 | 打发布包 `windows/build/EnCopy-windows-x64.zip` | `powershell -ExecutionPolicy Bypass -File windows/scripts/make-package.ps1` |
+| 量 Windows 性能基线，只读写开发版数据 | `powershell -ExecutionPolicy Bypass -File windows/scripts/perf.ps1` |
 
 Windows 本地检查在临时目录与模拟剪贴板中离屏运行，不在屏幕弹窗闪烁，不读写 `%LOCALAPPDATA%\EnCopy` 和系统剪贴板；绕过 `windows/scripts/check.ps1` 直接跑检查程序会报错退出。构建和检查使用 `.NET 10 SDK`（`Microsoft.DotNet.SDK.10`）。
 

@@ -1,11 +1,14 @@
 ﻿# 构建日常版、用固定自签名证书签名主程序，并打包 windows/build/EnCopy-windows-x64.zip。
 # 这个脚本绝不创建 GitHub Release，也不修改 docs/index.html。
 param(
-    [string]$OutZip = (Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path 'windows\build\EnCopy-windows-x64.zip')
+    [string]$OutZip = (Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path 'windows\build\EnCopy-windows-x64.zip'),
+    [switch]$UseExistingSigningIdentity
 )
 
 $ErrorActionPreference = 'Stop'
-& powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'make-signing-identity.ps1') | Out-Host
+if (-not $UseExistingSigningIdentity) {
+    & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'make-signing-identity.ps1') | Out-Host
+}
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $buildDir = Join-Path $repoRoot 'windows\build\EnCopy'
 & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build-app.ps1') -Edition daily -Configuration Release
