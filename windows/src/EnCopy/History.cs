@@ -797,6 +797,25 @@ public sealed class History : IDisposable
 
     public IReadOnlyList<KeptEntry> AllEntriesWithMeta() => QueryEntriesWithMeta("");
 
+    public StoredEntry? EntryFor(string fullPath)
+    {
+        lock (_dbLock)
+        {
+            var key = StoredKeyFor(fullPath);
+            if (key is null) return null;
+            using var cmd = _db.CreateCommand();
+            cmd.CommandText = "SELECT path, used, app FROM item WHERE path = @path";
+            cmd.Parameters.AddWithValue("@path", key);
+            using var reader = cmd.ExecuteReader();
+            if (!reader.Read()) return null;
+            var rel = reader.GetString(0);
+            var abs = AbsolutePath(rel);
+            if (!ExistsOnDisk(abs)) return null;
+            var app = reader.IsDBNull(2) ? null : reader.GetString(2);
+            return new StoredEntry(abs, rel, reader.GetDouble(1), app);
+        }
+    }
+
     public string? WordsOf(string fullPath)
     {
         lock (_dbLock)

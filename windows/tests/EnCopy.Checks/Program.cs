@@ -2480,10 +2480,18 @@ public static class Program
             "Quick Look starts with the old note text");
         var quickLookWindow = new QuickLookWindow(quickLook!, line.Theme, new DipRect(0, 0, 1280, 800));
 
-        using var watcher = new NoteWatcher(DataFolder.NotesFolder, () =>
+        using var watcher = new NoteWatcher(DataFolder.NotesFolder, paths =>
         {
-            line.RefreshNotes();
-            line.PruneMissingFromLine();
+            if (paths is null)
+            {
+                line.RefreshNotes();
+                line.PruneMissingFromLine();
+            }
+            else
+            {
+                line.RefreshNotes(paths);
+                line.PruneMissingFromLine(paths);
+            }
         });
         watcher.Start();
 

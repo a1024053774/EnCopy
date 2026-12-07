@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -39,6 +39,7 @@ public static class Program
                 "retention-setup" => RetentionSetup(IntOption(args, "--target-mb", 1100)),
                 "retention-run" => RetentionRun(LongOption(args, "--cap-bytes", Retention.DefaultCapBytes)),
                 "cleanup-preview" => CleanupPreview(),
+            "note-refresh" => NoteRefresh(StringOption(args, "--mode", "targeted")),
                 "db-count" => DbCount(),
                 _ => throw new InvalidOperationException($"unknown command {args[0]}")
             };
@@ -439,6 +440,56 @@ public static class Program
             candidates = preview.CandidatePaths.Count,
             estimatedFreedBytes = preview.EstimatedFreedBytes
         };
+    }
+
+    private static object NoteRefresh(string mode)
+    {
+        using var history = new History();
+        var line = new Line(history);
+        var probe = Directory.EnumerateFiles(DataFolder.NotesFolder).FirstOrDefault();
+        if (probe is null)
+        {
+            Directory.CreateDirectory(DataFolder.NotesFolder);
+            probe = Path.Combine(DataFolder.NotesFolder, "Perf note probe.txt");
+            File.WriteAllText(probe, "perf note probe", Utf8NoBom);
+            history.Record(probe, "perf note probe", DateTime.UtcNow, "Perf");
+        }
+        var probePaths = new[] { probe };
+        var times = new List<double>();
+        for (int i = 0; i < 5; i++)
+        {
+            var sw = Stopwatch.StartNew();
+            if (string.Equals(mode, "full", StringComparison.OrdinalIgnoreCase))
+            {
+                line.MissingNotePaths();
+                line.RefreshNotes();
+                line.PruneMissingFromLine();
+                line.PruneMissingBasketNotes();
+            }
+            else if (string.Equals(mode, "targeted", StringComparison.OrdinalIgnoreCase))
+            {
+                InvokeLineWithPaths(line, "MissingNotePaths", probePaths);
+                InvokeLineWithPaths(line, "RefreshNotes", probePaths);
+                InvokeLineWithPaths(line, "PruneMissingFromLine", probePaths);
+                InvokeLineWithPaths(line, "PruneMissingBasketNotes", probePaths);
+            }
+            else
+            {
+                throw new ArgumentOutOfRangeException(nameof(mode));
+            }
+            sw.Stop();
+            times.Add(Math.Round(sw.Elapsed.TotalMilliseconds, 3));
+        }
+        return new { mode, itemCount = history.Count, timesMs = times, medianMs = Median(times) };
+    }
+
+    private static void InvokeLineWithPaths(Line line, string methodName, string[] paths)
+    {
+        var method = typeof(Line).GetMethods()
+            .Where(m => m.Name == methodName && m.GetParameters().Length == 1)
+            .FirstOrDefault(m => m.GetParameters()[0].ParameterType.IsAssignableFrom(paths.GetType()));
+        if (method is null) throw new InvalidOperationException($"missing targeted line method {methodName}");
+        method.Invoke(line, [paths]);
     }
 
     private static object DbCount()

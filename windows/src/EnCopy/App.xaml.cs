@@ -186,7 +186,7 @@ public partial class App : Application
 
         _noteWatcher = new NoteWatcher(
             DataFolder.NotesFolder,
-            () => Dispatcher.BeginInvoke(new Action(HandleNotesFolderChanged)));
+            paths => Dispatcher.BeginInvoke(new Action(() => HandleNotesFolderChanged(paths))));
         _noteWatcher.Start();
 
         WindowsUpdater.Shared.Configure(_settings, SaveAndApplySettings, () => _panel is not { IsSummoned: true });
@@ -298,13 +298,21 @@ public partial class App : Application
         }
     }
 
-    private void HandleNotesFolderChanged()
+    private void HandleNotesFolderChanged(IReadOnlyList<string>? changedPaths)
     {
         if (_line is null) return;
-        var missing = _line.MissingNotePaths();
-        var refreshed = _line.RefreshNotes();
-        _line.PruneMissingFromLine();
-        _line.PruneMissingBasketNotes();
+        var missing = changedPaths is null ? _line.MissingNotePaths() : _line.MissingNotePaths(changedPaths);
+        var refreshed = changedPaths is null ? _line.RefreshNotes() : _line.RefreshNotes(changedPaths);
+        if (changedPaths is null)
+        {
+            _line.PruneMissingFromLine();
+            _line.PruneMissingBasketNotes();
+        }
+        else
+        {
+            _line.PruneMissingFromLine(changedPaths);
+            _line.PruneMissingBasketNotes(changedPaths);
+        }
         if (missing.Count > 0)
         {
             _panel?.CloseQuickLookForPaths(missing);

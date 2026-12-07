@@ -93,22 +93,42 @@ public sealed class Line : INotifyPropertyChanged
     /// Notes 文件夹里的文字、代码、链接笔记被外部编辑器保存后，先更新历史 FTS，
     /// 再按原路径原位替换绳上的 Note 对象。选中与拿在手上都按路径保存，因此不会被刷新弄丢。
     /// </summary>
-    public IReadOnlyList<Note> RefreshNotes()
+    public IReadOnlyList<Note> RefreshNotes() => RefreshNotesCore(null);
+
+    public IReadOnlyList<Note> RefreshNotes(IReadOnlyCollection<string> candidatePaths) => RefreshNotesCore(candidatePaths);
+
+    private IReadOnlyList<Note> RefreshNotesCore(IReadOnlyCollection<string>? candidatePaths)
     {
-        var entries = History.AllEntries();
         var changedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var entry in entries)
+        Dictionary<string, History.StoredEntry>? byPath = null;
+        if (candidatePaths is null)
         {
-            if (!NoteFolder.Contains(entry.FullPath)) continue;
-            if (History.RefreshTextContent(entry.FullPath))
+            var entries = History.AllEntries();
+            foreach (var entry in entries)
             {
-                changedPaths.Add(Path.GetFullPath(entry.FullPath));
+                if (!NoteFolder.Contains(entry.FullPath)) continue;
+                if (History.RefreshTextContent(entry.FullPath))
+                {
+                    changedPaths.Add(Path.GetFullPath(entry.FullPath));
+                }
+            }
+            byPath = entries.ToDictionary(e => Path.GetFullPath(e.FullPath), StringComparer.OrdinalIgnoreCase);
+        }
+        else
+        {
+            foreach (var rawPath in candidatePaths)
+            {
+                var full = Path.GetFullPath(rawPath);
+                if (!NoteFolder.Contains(full)) continue;
+                if (History.RefreshTextContent(full))
+                {
+                    changedPaths.Add(full);
+                }
             }
         }
         if (changedPaths.Count == 0) return [];
 
         var refreshed = new List<Note>();
-        var byPath = entries.ToDictionary(e => Path.GetFullPath(e.FullPath), StringComparer.OrdinalIgnoreCase);
         foreach (var full in changedPaths)
         {
             int lineIndex = _lineItems.FindIndex(x => string.Equals(Path.GetFullPath(x.FilePath), full, StringComparison.OrdinalIgnoreCase));
@@ -122,10 +142,22 @@ public sealed class Line : INotifyPropertyChanged
                     _lineItems[lineIndex] = reloaded;
                 }
             }
-            else if (byPath.TryGetValue(full, out var entry))
+            else
             {
-                var used = DateTimeOffset.FromUnixTimeMilliseconds((long)(entry.UsedUnix * 1000)).LocalDateTime;
-                reloaded = Note.Load(entry.FullPath, entry.RelativePath, used, pinned: false, appName: entry.AppName);
+                History.StoredEntry? entry = null;
+                if (byPath is not null && byPath.TryGetValue(full, out var scannedEntry))
+                {
+                    entry = scannedEntry;
+                }
+                else if (candidatePaths is not null)
+                {
+                    entry = History.EntryFor(full);
+                }
+                if (entry is not null)
+                {
+                    var used = DateTimeOffset.FromUnixTimeMilliseconds((long)(entry.UsedUnix * 1000)).LocalDateTime;
+                    reloaded = Note.Load(entry.FullPath, entry.RelativePath, used, pinned: false, appName: entry.AppName);
+                }
             }
             if (reloaded is not null) refreshed.Add(reloaded);
         }
@@ -144,10 +176,24 @@ public sealed class Line : INotifyPropertyChanged
             .ToList();
     }
 
-    public void PruneMissingBasketNotes()
+    public IReadOnlyList<string> MissingNotePaths(IReadOnlyCollection<string> candidatePaths)
+    {
+        return candidatePaths
+            .Select(Path.GetFullPath)
+            .Where(p => NoteFolder.Contains(p) && !File.Exists(p) && !Directory.Exists(p))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public void PruneMissingBasketNotes() => PruneMissingBasketNotesCore(null);
+
+    public void PruneMissingBasketNotes(IReadOnlyCollection<string> candidatePaths) => PruneMissingBasketNotesCore(candidatePaths);
+
+    private void PruneMissingBasketNotesCore(IReadOnlyCollection<string>? candidatePaths)
     {
         var onLine = OnLinePathSet();
-        var stale = MissingNotePaths().Where(p => !onLine.Contains(p)).ToList();
+        var missing = candidatePaths is null ? MissingNotePaths() : MissingNotePaths(candidatePaths);
+        var stale = missing.Where(p => !onLine.Contains(p)).ToList();
         if (stale.Count == 0) return;
         foreach (var full in stale)
         {
@@ -204,9 +250,19 @@ public sealed class Line : INotifyPropertyChanged
         return TakeDownNotes(targets);
     }
 
-    public void PruneMissingFromLine(DateTime? minRecycleDeletedUtc = null)
+    public void PruneMissingFromLine(DateTime? minRecycleDeletedUtc = null) => PruneMissingFromLineCore(minRecycleDeletedUtc, null);
+
+    public void PruneMissingFromLine(IReadOnlyCollection<string> candidatePaths) => PruneMissingFromLineCore(null, candidatePaths);
+
+    private void PruneMissingFromLineCore(DateTime? minRecycleDeletedUtc, IReadOnlyCollection<string>? candidatePaths)
     {
-        var missing = _lineItems.Where(n => !File.Exists(n.FilePath) && !Directory.Exists(n.FilePath)).ToList();
+        var candidateSet = candidatePaths is null
+            ? null
+            : new HashSet<string>(candidatePaths.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+        var missing = _lineItems
+            .Where(n => candidateSet is null || candidateSet.Contains(Path.GetFullPath(n.FilePath)))
+            .Where(n => !File.Exists(n.FilePath) && !Directory.Exists(n.FilePath))
+            .ToList();
         if (missing.Count == 0) return;
 
         var preIndices = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
