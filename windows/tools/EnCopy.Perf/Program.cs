@@ -84,10 +84,21 @@ public static class Program
         var root = Path.GetFullPath(DataFolder.Root);
         var dev = Path.GetFullPath(DataFolder.DefaultRootForEdition("EnCopy Dev"));
         var daily = Path.GetFullPath(DataFolder.DefaultRootForEdition("EnCopy"));
+        if (string.Equals(Environment.GetEnvironmentVariable(DataFolder.ChecksRunnerEnv), "1", StringComparison.Ordinal))
+        {
+            var isolated = Environment.GetEnvironmentVariable(DataFolder.ChecksDataDirEnv);
+            if (!string.IsNullOrWhiteSpace(isolated) &&
+                string.Equals(root, Path.GetFullPath(isolated), StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(root, dev, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(root, daily, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+        }
         if (!string.Equals(root, dev, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(root, daily, StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException($"Refusing to write outside EnCopy Dev data folder: {root}");
+            throw new InvalidOperationException($"Refusing to write outside EnCopy Dev data folder or an isolated check data folder: {root}");
         }
     }
 
