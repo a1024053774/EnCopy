@@ -475,7 +475,7 @@ final class History {
             SELECT path FROM item WHERE ocr_modified IS NULL
             ORDER BY used DESC, id DESC
             """, bind: { _ in })) ?? []
-        return paths.map(absoluteURL).filter { !isText($0) && !isFileList($0) && !isRecording($0) }
+        return paths.map(absoluteURL).filter { !isText($0) && !isFileList($0) && !isFile($0) && !isRecording($0) }
     }
 
     /// The words already folded. Words of three characters or more go to the

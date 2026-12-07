@@ -1479,6 +1479,8 @@ final class OpenGate: @unchecked Sendable {
         let older = try png("OCR older.png", in: Inbox.folder)
         let newer = try png("OCR newer.png", in: Inbox.folder)
         let written = try png("OCR written.png", in: Inbox.folder)
+        let oldDocument = DataFolder.url.appendingPathComponent("OCR old manual.pdf")
+        try Data("%PDF-1.4 synthetic".utf8).write(to: oldDocument)
         let base = DataFolder.url.standardizedFileURL.path + "/"
         func rel(_ url: URL) -> String { String(url.standardizedFileURL.path.dropFirst(base.count)) }
         let old = root.appendingPathComponent("ocr-old.sqlite")
@@ -1507,6 +1509,7 @@ final class OpenGate: @unchecked Sendable {
         add(1, older, "", now - 100)
         add(2, newer, "", now)
         add(3, written, "already read words", now - 50)
+        add(4, oldDocument, "", now - 25)
         sqlite3_close(db)
         let history = History(file: old)
         try check(history.imageReadModified(written) != nil && history.imageReadModified(older) == nil && history.imageReadModified(newer) == nil,
@@ -1528,6 +1531,7 @@ final class OpenGate: @unchecked Sendable {
                   && history.words(of: newer)?.contains("backfill") == true && history.words(of: older)?.contains("backfill") == true,
                   "Unread pictures in the history are caught up newest first and marked")
         try check(backfillMostActive == 1, "Unread pictures are caught up one at a time")
+        try check(!history.unreadImages().contains(oldDocument), "Old documents are not waiting for picture recognition")
         let againCalls = NSMutableArray()
         let againReader = SearchIndex(recognitionTimeout: 1, firstRecognitionTimeout: 1, recognizeImage: { url in
             againCalls.add(url.lastPathComponent)

@@ -22,6 +22,40 @@ func cpu(children: Bool = false) -> Double {
     return s(r.ru_utime) + s(r.ru_stime)
 }
 func totalCPU() -> Double { cpu() + cpu(children: true) }
+
+func rssBytes() -> UInt64 {
+    var info = mach_task_basic_info()
+    var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<integer_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) { pointer in
+        pointer.withMemoryRebound(to: integer_t.self, capacity: 1) {
+            task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
+        }
+    }
+    return result == KERN_SUCCESS ? info.resident_size : 0
+}
+
+func ocrProcessLines() -> [String] {
+    let process = Process()
+    let output = Pipe()
+    process.executableURL = URL(fileURLWithPath: "/bin/ps")
+    process.arguments = ["-axo", "command"]
+    process.standardOutput = output
+    process.standardError = FileHandle.nullDevice
+    guard (try? process.run()) != nil else { return [] }
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    let text = String(decoding: data, as: UTF8.self)
+    return text.split(whereSeparator: \.isNewline).map(String.init).filter {
+        $0.contains("--encopy-ocr") && !$0.contains("ps -axo command")
+    }
+}
+
+func removeContents(of folder: URL) {
+    let fm = FileManager.default
+    for url in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+        try? fm.removeItem(at: url)
+    }
+}
 @MainActor func pump(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
 
 nonisolated(unsafe) var dump: [String] = []
@@ -139,6 +173,325 @@ func randomPNG(_ width: Int, _ height: Int) throws -> Data {
             row("cleanup preview, >30 days + text", 3) { _ = f.candidates(history: h, onLine: [], isKeptImage: { _ in false }) }
             for k in [nil, Line.Kind.text, .link] { for t in ["", "发票"] { var g = CleanupFilter(); g.olderThanDays = 30; g.kind = k; g.text = t
                 dump.append("cleanup " + g.candidates(history: h, onLine: [], isKeptImage: { _ in false }).map(\.path).joined(separator: "\n")) } }
+        case "migrate-stress":
+            let imageFolder = Inbox.folder!
+            try! FileManager.default.createDirectory(at: imageFolder, withIntermediateDirectories: true)
+            let wordsImage = imageFolder.appendingPathComponent("Old words.png")
+            let blankImage = imageFolder.appendingPathComponent("Old blank.png")
+            try! textPNG("OLD WORDS IMAGE").write(to: wordsImage)
+            try! textPNG("OLD BLANK IMAGE").write(to: blankImage)
+            let documents = DataFolder.url.appendingPathComponent("Documents", isDirectory: true)
+            try! FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+            let document = documents.appendingPathComponent("Old manual.pdf")
+            try! Data("%PDF-1.4 synthetic".utf8).write(to: document)
+            let target = documents.appendingPathComponent("Old target.txt")
+            try! Data("old target".utf8).write(to: target)
+            let list = FileList.make([target])!
+            let recording = imageFolder.appendingPathComponent("Old recording.mov")
+            try! Data("synthetic movie".utf8).write(to: recording)
+
+            let historyFile = DataFolder.url.appendingPathComponent("History.sqlite")
+            var db: OpaquePointer?; sqlite3_open(historyFile.path, &db)
+            sqlite3_exec(db, "CREATE TABLE item (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, hash BLOB NOT NULL, modified REAL NOT NULL, used REAL NOT NULL)", nil, nil, nil)
+            sqlite3_exec(db, "CREATE VIRTUAL TABLE item_text USING fts5(text, tokenize='trigram')", nil, nil, nil)
+            let base = DataFolder.url.standardizedFileURL.path + "/"
+            func rel(_ url: URL) -> String { String(url.standardizedFileURL.path.dropFirst(base.count)) }
+            let T = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+            func addOld(_ id: Int, _ url: URL, _ text: String) {
+                var stmt: OpaquePointer?
+                sqlite3_prepare_v2(db, "INSERT INTO item (id,path,hash,modified,used) VALUES (?,?,?,?,?)", -1, &stmt, nil)
+                let now = Date().timeIntervalSince1970
+                var hash = UInt64(id)
+                sqlite3_bind_int64(stmt, 1, Int64(id)); sqlite3_bind_text(stmt, 2, rel(url), -1, T)
+                sqlite3_bind_blob(stmt, 3, &hash, 8, T); sqlite3_bind_double(stmt, 4, now); sqlite3_bind_double(stmt, 5, now)
+                sqlite3_step(stmt); sqlite3_finalize(stmt)
+                sqlite3_prepare_v2(db, "INSERT INTO item_text (rowid,text) VALUES (?,?)", -1, &stmt, nil)
+                sqlite3_bind_int64(stmt, 1, Int64(id)); sqlite3_bind_text(stmt, 2, text, -1, T)
+                sqlite3_step(stmt); sqlite3_finalize(stmt)
+            }
+            addOld(1, wordsImage, "already read words")
+            addOld(2, blankImage, "")
+            addOld(3, document, "")
+            addOld(4, list, SearchIndex.fold(FileList.words([target])))
+            addOld(5, recording, "")
+            sqlite3_close(db)
+
+            let h = History()
+            let initialStates = [wordsImage, blankImage, document, list, recording].map { "\($0.lastPathComponent)=\(h.imageReadModified($0) == nil ? "unread" : "read")" }
+            let lock = NSLock()
+            var firstCalls: [String] = []
+            let firstReader = SearchIndex(recognitionTimeout: 2, firstRecognitionTimeout: 2, recognizeImage: { url in
+                lock.lock(); firstCalls.append(url.lastPathComponent); lock.unlock()
+                return "migration backfill words"
+            }, cancelRecognition: {})
+            let firstLine = Line(pasteboard: pb, desktop: documents, history: h, search: firstReader)
+            firstLine.recognizeHistoryImages()
+            for _ in 0..<100 where !h.unreadImages().isEmpty { pump(0.05) }
+            let firstUnread = h.unreadImages().count
+
+            let secondHistory = History()
+            var secondCalls: [String] = []
+            let secondReader = SearchIndex(recognitionTimeout: 2, firstRecognitionTimeout: 2, recognizeImage: { url in
+                lock.lock(); secondCalls.append(url.lastPathComponent); lock.unlock()
+                return "must not happen"
+            }, cancelRecognition: {})
+            let secondLine = Line(pasteboard: pb, desktop: documents, history: secondHistory, search: secondReader)
+            secondLine.recognizeHistoryImages()
+            pump(0.5)
+            print("migration stress: initial " + initialStates.joined(separator: ", ")); fflush(stdout)
+            print("migration stress: first recognition calls [\(firstCalls.joined(separator: ", "))], unread after first \(firstUnread), second recognition calls \(secondCalls.count)"); fflush(stdout)
+            precondition(firstCalls == [blankImage.lastPathComponent] && firstUnread == 0 && secondCalls.isEmpty, "migration stress failed")
+            withExtendedLifetime((firstLine, secondLine)) {}
+        case "clear5000":
+            let h = seed(4800)
+            let noteURLs = Array(h.kept().map(\.url).filter(isText).prefix(4800))
+            let imageFolder = Inbox.folder!
+            try! FileManager.default.createDirectory(at: imageFolder, withIntermediateDirectories: true)
+            var imageURLs: [URL] = []
+            for i in 0..<100 {
+                let url = imageFolder.appendingPathComponent(String(format: "Clear stress %03d.png", i))
+                try! textPNG("CLEAR STRESS \(i)").write(to: url)
+                h.recordImage(url, text: "clear stress \(i)", recognized: true)
+                imageURLs.append(url)
+            }
+            let target = DataFolder.url.deletingLastPathComponent().appendingPathComponent("clear stress target.txt")
+            try! Data("clear stress target".utf8).write(to: target)
+            var listURLs: [URL] = []
+            for i in 0..<100 {
+                guard let list = FileList.make([target], now: Date().addingTimeInterval(Double(i) / 1000)) else { continue }
+                h.recordFileList(list)
+                listURLs.append(list)
+            }
+            let urls = noteURLs + imageURLs + listURLs
+            precondition(urls.count == 5000 && h.count == 5000, "clear5000 fixture count wrong")
+            func kinds(_ words: [String: String]) -> [String: String] {
+                var out: [String: String] = [:]
+                for url in urls {
+                    let path = url.standardizedFileURL.path
+                    out[path] = isFile(url) ? "file" : isText(url) ? (Note.isLink(url, words: words[path]) ? "link" : "text") : "image"
+                }
+                return out
+            }
+            let beforeWords = h.keptWords()
+            let beforeKinds = kinds(beforeWords)
+            let clearing = Clearing()
+            let start = DispatchTime.now().uptimeNanoseconds
+            let cpuStart = totalCPU()
+            guard let batch = clearing.clear(urls, reason: "manual", history: h) else { preconditionFailure("nothing cleared") }
+            let clearWall = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9
+            let afterClearMissing = urls.filter { FileManager.default.fileExists(atPath: $0.path) }.count
+            let batchFiles = batch.entries.map { clearing.folder.appendingPathComponent(batch.id).appendingPathComponent($0.path) }
+            let batchPresent = batchFiles.filter { FileManager.default.fileExists(atPath: $0.path) }.count
+            precondition(batch.entries.count == 5000 && h.count == 0 && afterClearMissing == 0 && batchPresent == 5000, "clear5000 did not move the whole batch")
+            let backStart = DispatchTime.now().uptimeNanoseconds
+            let back = clearing.putBack(batch.id, history: h)
+            let backWall = Double(DispatchTime.now().uptimeNanoseconds - backStart) / 1e9
+            let usedCPU = totalCPU() - cpuStart
+            let afterWords = h.keptWords()
+            let afterKinds = kinds(afterWords)
+            let batchDir = clearing.folder.appendingPathComponent(batch.id, isDirectory: true)
+            let orphans = (try? FileManager.default.contentsOfDirectory(at: batchDir, includingPropertiesForKeys: nil))?.count ?? 0
+            let parentOrphans = (try? FileManager.default.contentsOfDirectory(at: clearing.folder, includingPropertiesForKeys: nil))?.count ?? 0
+            print(String(format: "clear5000: cleared %d, put back %d, clear wall %.2f s, putback wall %.2f s, total cpu %.2f s, words equal %d, kinds equal %d, batch orphans %d, folder entries %d", batch.entries.count, back.count, clearWall, backWall, usedCPU, beforeWords == afterWords ? 1 : 0, beforeKinds == afterKinds ? 1 : 0, orphans, parentOrphans))
+            precondition(back.count == 5000 && h.count == 5000 && beforeWords == afterWords && beforeKinds == afterKinds && orphans == 0 && parentOrphans == 0, "clear5000 putback failed")
+        case "stress-ocr":
+            let n = 200, wedgedIndex = 49
+            let folder = Inbox.folder!
+            try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var urls: [URL] = []
+            for i in 0..<n {
+                let url = folder.appendingPathComponent(String(format: "OCR stress %03d.png", i + 1))
+                try! textPNG(String(format: "STRESSITEM NUMBER %03d", i + 1)).write(to: url)
+                urls.append(url)
+            }
+            let process = ImageTextProcess()
+            let lock = NSLock()
+            var outcomes: [String: String] = [:]
+            let reader = SearchIndex(recognizeImage: { url in
+                if url == urls[wedgedIndex] {
+                    while true { Thread.sleep(forTimeInterval: 1) }
+                }
+                let text = process.recognize(url) ?? ""
+                lock.lock(); outcomes[url.path] = text; lock.unlock()
+                return text
+            }, cancelRecognition: { process.cancel() })
+            reader.update(urls)
+            let start = Date()
+            var rssSamples: [(Int, UInt64)] = [(0, rssBytes())]
+            var nextMinute = 60
+            func laterRecognized() -> Int {
+                lock.lock(); defer { lock.unlock() }
+                return urls[(wedgedIndex + 1)...].filter { !(outcomes[$0.path] ?? "").isEmpty }.count
+            }
+            while laterRecognized() < 150, Date().timeIntervalSince(start) < 600 {
+                pump(0.2)
+                let elapsed = Int(Date().timeIntervalSince(start))
+                if elapsed >= nextMinute {
+                    rssSamples.append((elapsed, rssBytes()))
+                    nextMinute += 60
+                }
+            }
+            let completedAt = Int(Date().timeIntervalSince(start))
+            // Recognition itself adds bounded index entries. Keep watching for
+            // three more minutes so growth caused by filling that index is not
+            // mistaken for a leak after the work is done.
+            while Date().timeIntervalSince(start) < TimeInterval(completedAt + 180) {
+                pump(0.2)
+                let elapsed = Int(Date().timeIntervalSince(start))
+                if elapsed >= nextMinute {
+                    rssSamples.append((elapsed, rssBytes()))
+                    nextMinute += 60
+                }
+            }
+            pump(0.5)
+            lock.lock()
+            let normalRecognized = urls.enumerated().filter { $0.offset != wedgedIndex && !((outcomes[$0.element.path] ?? "").isEmpty) }.count
+            let wedgedAnswered = outcomes[urls[wedgedIndex].path] != nil
+            lock.unlock()
+            let wall = Date().timeIntervalSince(start)
+            let residual = ocrProcessLines()
+            var rising = true
+            if rssSamples.count > 1 {
+                for i in 1..<rssSamples.count where rssSamples[i].1 <= rssSamples[i - 1].1 { rising = false }
+            } else { rising = false }
+            let tail = rssSamples.filter { $0.0 >= completedAt + 60 }
+            var tailRising = true
+            if tail.count > 1 {
+                for i in 1..<tail.count where tail[i].1 <= tail[i - 1].1 { tailRising = false }
+            } else { tailRising = false }
+            for (second, rss) in rssSamples { print("ocr stress rss minute \(second / 60): \(rss) bytes at \(second) s") }
+            print(String(format: "ocr stress: normal recognized %d/199, later after wedge %d/150, wedged answered %d, wall %.1f s, recognition done at %d s, residual --encopy-ocr %d, rss strictly rising %d, post-completion rss strictly rising %d", normalRecognized, laterRecognized(), wedgedAnswered ? 1 : 0, wall, completedAt, residual.count, rising ? 1 : 0, tailRising ? 1 : 0))
+            if !residual.isEmpty { print("residual processes:\n" + residual.joined(separator: "\n")) }
+            precondition(normalRecognized == 199 && laterRecognized() == 150 && !wedgedAnswered && residual.isEmpty, "OCR stress failed")
+        case "stress-cache":
+            let sequences = 500, steps = 24
+            var rng: UInt64 = 0x5eed5eed5eed5eed
+            func r(_ m: Int) -> Int { rng = rng &* 6364136223846793005 &+ 1442695040888963407; return Int((rng >> 33) % UInt64(m)) }
+            let externalRoot = DataFolder.url.deletingLastPathComponent().appendingPathComponent("stress external", isDirectory: true)
+            var checkedSteps = 0
+            for sequence in 0..<sequences {
+                removeContents(of: DataFolder.url)
+                try? FileManager.default.removeItem(at: externalRoot)
+                try! FileManager.default.createDirectory(at: externalRoot, withIntermediateDirectories: true)
+                UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+                UserDefaults.standard.set(true, forKey: "soundOff")
+                ClipboardWatcher.imagesEnabled = true
+                ClipboardWatcher.textEnabled = true
+                ClipboardWatcher.linksEnabled = true
+                ClipboardWatcher.filesEnabled = true
+                ClipboardWatcher.isPaused = false
+                let h = History()
+                let reader = SearchIndex(recognitionTimeout: 1, firstRecognitionTimeout: 1,
+                                         recognizeImage: { _ in "stress image words" }, cancelRecognition: {})
+                let line = Line(pasteboard: pb, desktop: externalRoot, history: h, search: reader)
+                line.maxItems = 40; line.visibleCount = 8; line.revealed = true
+                let watcher = ClipboardWatcher(pasteboard: pb, history: h,
+                                               isSecureInput: { false }, frontApp: { "com.example.stress" },
+                                               onNew: { url in line.hang(url, quietly: true) },
+                                               onAgain: { url in line.rehang(url) })
+                watcher.isOnLine = { url in line.items.contains { $0.url == url && !$0.falling } }
+                watcher.fileLife = { url, ttl in h.setTTL(url, ttl) }
+                line.openBasket()
+                var opLog: [String] = []
+                func noteURL(_ n: Int) -> URL {
+                    let folder = NoteFolder.url
+                    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    return folder.appendingPathComponent(String(format: "Stress %d-%d.txt", sequence, n))
+                }
+                func copyText(_ step: Int) {
+                    let link = r(5) == 0
+                    let text = link ? "https://example.com/stress/\(sequence)/\(step)"
+                        : "stress \(sequence) \(step) " + (r(2) == 0 ? zh[r(zh.count)] : en[r(en.count)])
+                    pb.clearContents(); pb.setString(text, forType: .string)
+                    watcher.check()
+                }
+                func copyFiles(_ step: Int) {
+                    var files: [URL] = []
+                    for j in 0..<(1 + r(3)) {
+                        let url = externalRoot.appendingPathComponent(String(format: "Document %d-%d-%d.txt", sequence, step, j))
+                        try? Data("document \(sequence) \(step) \(j)".utf8).write(to: url)
+                        files.append(url)
+                    }
+                    pb.clearContents(); pb.writeObjects(files.map { $0 as NSURL })
+                    watcher.check()
+                }
+                func hangOne(_ step: Int) {
+                    if r(4) == 0 {
+                        let folder = Inbox.folder!
+                        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                        let url = folder.appendingPathComponent(String(format: "Stress shot %d-%d.png", sequence, step))
+                        try? textPNG("STRESS SHOT \(sequence) \(step)").write(to: url)
+                        h.recordImage(url, text: "stress shot \(sequence) \(step)", recognized: true)
+                        _ = line.hang(url, quietly: true)
+                    } else {
+                        let url = noteURL(step)
+                        let text = "hung stress \(sequence) \(step) " + en[r(en.count)]
+                        try? Data(text.utf8).write(to: url)
+                        h.record(url, text: text)
+                        _ = line.hang(url, quietly: true)
+                    }
+                }
+                func audit(_ step: Int, _ op: String) {
+                    pump(0.01)
+                    let now = Date()
+                    let cached = line.basketAuditForCheck(resetCache: false, now: now)
+                    let fresh = line.basketAuditForCheck(resetCache: true, now: now)
+                    checkedSteps += 1
+                    if cached != fresh {
+                        print("cache mismatch seed 0x5eed5eed5eed5eed sequence \(sequence) step \(step) op \(op)")
+                        print("operations: " + opLog.joined(separator: ","))
+                        print("cached:\n\(cached)\nfresh:\n\(fresh)")
+                        exit(1)
+                    }
+                }
+                for step in 0..<steps {
+                    let choice = r(11)
+                    let op: String
+                    switch choice {
+                    case 0:
+                        op = "copy-text"; copyText(step)
+                    case 1:
+                        op = "copy-files"; copyFiles(step)
+                    case 2:
+                        op = "hang"; hangOne(step)
+                    case 3:
+                        op = "drop"
+                        let live = line.items.filter { !$0.falling && !$0.kept }
+                        if !live.isEmpty { line.drop(live[r(live.count)].id, quietly: true) }
+                    case 4:
+                        op = "clear"
+                        let candidates = h.kept().map(\.url).filter { !line.onLinePaths.contains($0.standardizedFileURL.path) }
+                        if !candidates.isEmpty { _ = line.cleanUp(Array(candidates.prefix(1 + r(4)))) }
+                    case 5:
+                        op = "putback"
+                        if let batch = line.clearing.batches().first { line.putBack(batch: batch.id) }
+                    case 6:
+                        op = "edit-note"
+                        let notes = h.kept().map(\.url).filter(isText)
+                        if !notes.isEmpty {
+                            let url = notes[r(notes.count)]
+                            let text = "edited stress \(sequence) \(step) " + zh[r(zh.count)]
+                            try? Data(text.utf8).write(to: url)
+                            try? FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(1)], ofItemAtPath: url.path)
+                            h.record(url, text: text)
+                        }
+                    case 7:
+                        op = "retention"
+                        let all = h.kept().map(\.url)
+                        if !all.isEmpty { h.setTTL(all[r(all.count)], r(3) == 0 ? nil : TimeInterval([60, 3600, 86400][r(3)])) }
+                    case 8, 9:
+                        op = "search"
+                        line.query = ["", "stress", "发票", "example", "edited", "zz-no-hit"][r(6)]
+                    default:
+                        op = "tab"
+                        line.cycleKind(r(2) == 0 ? 1 : -1)
+                    }
+                    opLog.append(op)
+                    audit(step, op)
+                }
+                line.closeBasket()
+            }
+            print("cache stress: seed 0x5eed5eed5eed5eed, \(sequences) sequences x \(steps) steps, \(checkedSteps) cached/recomputed basket comparisons matched")
         case "backfill":
             let n = args.count > 2 ? Int(args[2])! : 1000
             let folder = Inbox.folder!
@@ -210,8 +563,9 @@ func randomPNG(_ width: Int, _ height: Int) throws -> Data {
             panel.setFrame(NSRect(x: -30000, y: 0, width: 1920, height: Layout.panelHeight), display: true)
             line.revealed = true; panel.orderFrontRegardless(); pump(2)
             line.revealed = false; pump(0.4); panel.orderOut(nil); pump(4)
-            let a = cpu(); pump(40); let d = cpu() - a
-            print(String(format: "tucked away, theme %@, window visible %d: %.3f s CPU per 40 s = %.3f%%", args[2], panel.isVisible ? 1 : 0, d, d / 40 * 100))
+            let seconds = args.count > 3 ? TimeInterval(args[3])! : 40
+            let a = cpu(); pump(seconds); let d = cpu() - a
+            print(String(format: "tucked away, theme %@, window visible %d: %.3f s CPU per %.0f s = %.3f%%", args[2], panel.isVisible ? 1 : 0, d, seconds, d / seconds * 100))
         case "hotspots":
             let png8k = try! noisyPNG(7680, 4320)
             row("8K copied PNG, SHA-256 twice", 5) {
