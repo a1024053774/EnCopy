@@ -14,7 +14,7 @@ supersedes:
 
 范围：
 
-- `windows/scripts/perf.ps1`：生成开发版数据，启动 `EnCopy Dev`，读启动、闲置 CPU、内存/句柄/GDI/USER、搜索、吞入历史、保留策略和安装包大小，写出 JSON 与 Markdown 表，最后跑 `clean-dev.ps1`；日常版在跑时打印提示并退出，不碰日常版数据。
+- `windows/scripts/perf.ps1`：生成开发版数据，启动 `EnCopy Dev`，读启动、闲置 CPU、内存/句柄/GDI/USER、搜索、吞入历史、保留策略，按需加 `-IncludePackage` 测安装包大小，写出 JSON 与 Markdown 表，最后跑 `clean-dev.ps1`；日常版在跑时打印提示并退出，不碰日常版数据。
 - `windows/tools/EnCopy.Perf/`：本地测量助手，可重复生成 1 万/5 万条混合历史（最近多、老的少；文字、代码、链接、中英文、截图 OCR、文件列表），并测核心搜索/吞入/保留策略路径。助手不进发布包，不引入新界面行为。
 - 数据先于优化：先跑基线，再决定优化顺序；每项优化另开一张工单和一个 PR。
 - `AGENTS.md` 的 Windows 命令表加一行 `perf.ps1`。
@@ -27,7 +27,7 @@ supersedes:
 - 搜索：1 万/5 万条历史上跑中英文、子串、无结果、短查询，warm-up 后各至少 5 次，取中位数。
 - 吞入：10 万字符文本、5 MB 文本（产品现在超过 100k 字符会按既有上限跳过，记录事实）、8K PNG、1000 个文件。
 - 保留策略：1.1 GB 未过期原图按 200 MB 容量上限缩图的耗时和结果。
-- 安装包：zip 与解压后大小；ReadyToRun/裁剪只在另开优化票时对比，不作为默认发布形态。
+- 安装包：显式 `-IncludePackage` 时测 zip 与解压后大小；只复用已有签名证书，没有证书就跳过，不创建或改写签名资料。ReadyToRun/裁剪只在另开优化票时对比，不作为默认发布形态。
 
 ## Acceptance
 
@@ -47,4 +47,5 @@ supersedes:
 - 代理测量说明：启动时间量的是进程启动到开发版吞入剪贴板就绪探针，不等同于用户按下 Alt+C 后的像素出现时间；首次启动不清系统文件缓存，所以不是真正 OS 冷启动。脚本只做不用按键的测量。交互测量在 T-092 用 `evidence/tools/` 辅助工具补。
 - 检查：`powershell -ExecutionPolicy Bypass -File windows/scripts/check.ps1` 最后一行 `[check] PASS`，日志 `evidence/T-093/check-review-fixes.log`。
 - 测量结论：隐藏闲置 CPU 仍是第一优化目标；短查询和单字符查询随历史规模接近线性增长，是第二优化目标；保留策略和 8K 图片吞入已有明确基线但优先级低于前两项。
+- 合并评审修复：默认 `perf.ps1` 不再调用发布打包；只有显式 `-IncludePackage` 且本机已有固定签名证书时，才通过 `make-package.ps1 -UseExistingSigningIdentity` 测包大小，避免测量创建或改写签名资料。提交 `25b5ff4`；该修复与 T-106 评审修复同在工作树跑 `powershell -ExecutionPolicy Bypass -File windows/scripts/check.ps1`，结果 PASS（`evidence/review-fix-check.log`）。
 - 实现提交 `57789b7`；测量修正提交 `aeb478d`。
