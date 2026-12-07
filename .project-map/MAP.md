@@ -17,6 +17,7 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 - 最新发布 0.4.6（[发布页](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.6)，2026-12-01）：连着很快复制两次都记下（[T-020](tickets/T-020-fast-copies.md)），更新后的「新东西」小窗告诉 Mac 用户 Windows 版上线，带「下载 Windows 版」按钮。Windows 版第一版是预发布 [v0.4.5-windows](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows)（2026-12-01，自带 .NET，功能对齐 Mac 0.4.5）。0.4.5（2026-11-29）带来绳子左右滑看篮子、篮子列表搜绳上、绳子打开时的快捷键、再打开一次弹设置。0.4.4（2026-11-26）带来圣诞季主题和「新东西」小窗。0.4.2 是第一个带应用内更新的版本（[T-053](tickets/T-053-in-app-update.md)）。
 - Windows 版边界：全部源码与脚本放在 `windows/`（脚本在 `windows/scripts/`），Mac 版 `Sources/`、`Package.swift`、`scripts/` 和 `docs/index.html` 一律不动；Windows 包 `EnCopy-windows-x64.zip` 绝不单独占 GitHub `releases/latest`，以免破坏 Mac 版对 `EnCopy.dmg` 的自动更新。
 - 上游每个文件怎么处理、在哪一步动：[改造清单](specs/tendedero-fork-map.md)（2026-11-22 记录）。
+- Mac 性能优化：[T-107 识图卡住后，后面的图都不再识别](tickets/T-107-ocr-process.md)。
 
 ## Decisions so far
 

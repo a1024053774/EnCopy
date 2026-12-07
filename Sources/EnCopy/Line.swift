@@ -55,7 +55,7 @@ final class Line: ObservableObject {
             gustWork = nil
             // Coming down, it starts at home: the basket's papers from the
             // last slide went back while it was out of sight (T-087).
-            if revealed { dropTrail(); scheduleGust(); refreshNotes(); countBasket() }
+            if revealed { dropTrail(); scheduleGust(); refreshNotes(); countBasket(); recomputeSearch() }
         }
     }
 
@@ -126,7 +126,11 @@ final class Line: ObservableObject {
     // MARK: Searching
 
     /// The words of what hangs, read once per item.
-    let search = SearchIndex()
+    let search: SearchIndex
+    /// OCR results arriving together share one refresh, a quarter of a
+    /// second after the last one; tucked away, they only go into the history.
+    private var searchRefreshWork: DispatchWorkItem?
+
     /// What is typed in the search field under the line.
     @Published var query = "" {
         didSet { lastKeyAt = Date(); if isSearching { dropTrail() }; recomputeSearch() }
@@ -728,10 +732,12 @@ final class Line: ObservableObject {
 
     init(pasteboard: NSPasteboard = .general,
          desktop: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop"),
-         history: History? = nil) {
+         history: History? = nil,
+         search: SearchIndex? = nil) {
         self.pasteboard = pasteboard
         self.desktop = desktop
         self.history = history ?? History()
+        self.search = search ?? SearchIndex()
         let kept = self.history
         Note.sourceOf = { [weak kept] url in kept?.app(of: url).flatMap(History.appName) }
         Note.clearsOf = { [weak kept] url in kept?.ttl(of: url).map(Line.clearsText) }
@@ -739,13 +745,20 @@ final class Line: ObservableObject {
         try? FileManager.default.removeItem(at: Self.holding)
         // The words read from a kept picture go into the history, so the
         // basket finds it after it falls off the line.
-        search.onRead = { [weak self] url, text in
+        self.search.onRead = { [weak self] url, text in
             guard let self, self.isKeptImage(url) else { return }
-            self.history.recordImage(url, text: text)
+            self.history.recordImage(url, text: text, recognized: true)
         }
-        search.onChange = { [weak self] in
-            self?.recomputeSearch()
-            self?.objectWillChange.send()
+        self.search.onChange = { [weak self] in
+            guard let self, self.revealed else { return }
+            self.searchRefreshWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.revealed else { return }
+                self.searchRefreshWork = nil
+                self.recomputeSearch()
+            }
+            self.searchRefreshWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
         }
         // What already hangs is read once, a moment after launch.
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.indexForSearch() }
@@ -754,6 +767,18 @@ final class Line: ObservableObject {
     private func indexForSearch() {
         search.update(items.filter { !$0.falling }.map(\.url))
     }
+
+    /// Catch up with pictures already in the history that have never been
+    /// read, newest first. Each is marked when read, so the next launch does
+    /// not start over; one that failed waits for that next launch.
+    func recognizeHistoryImages() {
+        for url in history.unreadImages() where isKeptImage(url) && FileManager.default.fileExists(atPath: url.path) {
+            search.readAgain(url)
+        }
+    }
+
+    /// The recognition child is the app's to end when it quits.
+    func stopImageRecognition() { search.stop() }
 
     // MARK: Hanging and dropping
 
