@@ -405,6 +405,7 @@ struct CheckFailed: Error { let message: String }
         try checkFiles()
         try checkImagesInBasket()
         try checkOCRProcess()
+        try checkBasketCache()
         try checkRetention()
         try checkCleanup()
         try checkBasketList()
@@ -1207,6 +1208,28 @@ struct CheckFailed: Error { let message: String }
         _ = other.hang(try png("Outside 2.png"), quietly: true)
         pump(0.7); other.closeGaps()
         try check(FileManager.default.fileExists(atPath: outside.path) && other.history.count == 0, "A picture from elsewhere only leaves the line, as before")
+    }
+
+    /// T-112: unchanged basket rows are reused; every successful history
+    /// write makes that reuse stale.
+    func checkBasketCache() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        let history = History(file: root.appendingPathComponent("cache.sqlite"))
+        let cached = Line(pasteboard: pasteboard, desktop: root, history: history)
+        let note = DataFolder.url.appendingPathComponent("cache note.txt")
+        try Data("hello cache".utf8).write(to: note)
+        history.record(note, text: "hello cache")
+        cached.countBasket()
+        guard let first = cached.basketCacheRevision else { throw CheckFailed(message: "The basket cache did not load") }
+        cached.countBasket()
+        try check(cached.basketCacheRevision == first, "Unchanged basket rows are reused")
+        history.record(note, text: "hello cache again")
+        cached.countBasket()
+        try check(cached.basketCacheRevision != first, "A new copy invalidates reused basket rows")
+        let second = cached.basketCacheRevision
+        history.remove(note)
+        cached.countBasket()
+        try check(cached.basketCacheRevision != second, "Forgetting a row invalidates reused basket rows")
     }
 
     /// T-107: recognition is supervised outside the app process. A wedged

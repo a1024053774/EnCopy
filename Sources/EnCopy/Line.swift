@@ -284,8 +284,7 @@ final class Line: ObservableObject {
 
     /// Counted when the line comes down; the list itself is read when it opens.
     func countBasket() {
-        let onLine = onLinePaths
-        basketCount = history.kept().filter { !onLine.contains($0.path) }.count
+        basketCount = basketSnapshot().rows.count
     }
 
     /// The group title for when something was last used: today, yesterday,
@@ -306,29 +305,58 @@ final class Line: ObservableObject {
         return f
     }()
 
+
+    /// The unchanged rows and words behind the basket list. Rebuilding them
+    /// for every keystroke costs more than the grouping itself in a long
+    /// history; any successful history write or any change in what hangs
+    /// makes this cache stale.
+    private struct BasketCache {
+        let revision: Int
+        let onLine: Set<String>
+        let allByPath: [String: History.Kept]
+        let rows: [BasketRow]
+        let texts: [String: String]
+        let kindsByPath: [String: Kind]
+    }
+
+    private var basketCache: BasketCache?
+    var basketCacheRevision: Int? { basketCache?.revision }
+
+    private func basketSnapshot() -> BasketCache {
+        let onLine = onLinePaths
+        if let cache = basketCache, cache.revision == history.revision, cache.onLine == onLine { return cache }
+        let all = history.kept()
+        let allByPath = Dictionary(all.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+        let offline = all.filter { !onLine.contains($0.path) }.sorted { $0.used > $1.used }
+        let rows = offline.map { BasketRow(url: $0.url, used: $0.used, app: $0.app) }
+        let texts = history.keptWords()
+        var kinds: [String: Kind] = [:]
+        for item in offline { kinds[item.path] = kind(of: item.url, words: texts[item.path] ?? "") }
+        let cache = BasketCache(revision: history.revision, onLine: onLine, allByPath: allByPath,
+                                rows: rows, texts: texts, kindsByPath: kinds)
+        basketCache = cache
+        return cache
+    }
+
     /// Reads the list: every kept thing not on the line whose file is still
     /// there, or, with words typed, what the history finds for them, however
     /// far back, after what matches on the line (T-084). Tab's kind narrows both.
     private func loadBasket(now: Date = Date()) {
-        let onLine = onLinePaths
-        let all = history.kept()
-        let kept = all.filter { !onLine.contains($0.path) }
+        let cache = basketSnapshot()
         let words = SearchIndex.words(query)
         var rows: [BasketRow]
         // The line's own matches, as they hang from left to right: what is
         // typed searches everything, not only the basket (T-084).
         var lineRows: [BasketRow] = []
         if words.isEmpty {
-            rows = kept.sorted { $0.used > $1.used }
-                .map { BasketRow(url: $0.url, used: $0.used, app: $0.app) }
+            rows = cache.rows
         } else {
-            let byPath = Dictionary(all.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
             let found = history.search(words, onLine: liveHistoryURLs, limit: Int.max)
             rows = found.basket.compactMap { url in
-                byPath[url.path].map { BasketRow(url: $0.url, used: $0.used, app: $0.app) }
+                cache.allByPath[url.path].map { BasketRow(url: $0.url, used: $0.used, app: $0.app) }
             }
             lineRows = hangingInPlace.filter { matches($0, found: found, words: words) }.map { item in
-                let known = byPath[item.url.standardizedFileURL.path]
+                let known = cache.allByPath[item.url.standardizedFileURL.path]
                 return BasketRow(url: item.url, used: known?.used ?? Note.modificationDate(item.url) ?? now,
                                  app: known?.app ?? history.app(of: item.url))
             }
@@ -336,8 +364,8 @@ final class Line: ObservableObject {
         rows = rows.filter { access($0.url.path, F_OK) == 0 }
         // Counted before Tab's kind narrows them, for the chips above the
         // list (T-047); told apart by the words kept, so no file is read.
-        // What hangs is read already: its own kind.
-        let texts = history.keptWords()
+        // What hangs is read already: its own kind. Basket kinds and words
+        // come from the cache; only the line's changing rows are classified here.
         var counts: [Kind: Int] = [:]
         var kinds: [URL: Kind] = [:]
         for row in lineRows {
@@ -346,7 +374,7 @@ final class Line: ObservableObject {
             counts[k, default: 0] += 1
         }
         for row in rows {
-            let k = kind(of: row.url, words: texts[row.url.path] ?? "")
+            let k = cache.kindsByPath[row.url.path] ?? kind(of: row.url, words: cache.texts[row.url.path] ?? "")
             kinds[row.url] = k
             counts[k, default: 0] += 1
         }
@@ -367,7 +395,7 @@ final class Line: ObservableObject {
         }
         if let done = title { groups.append(BasketGroup(title: done, rows: run)) }
         basketGroups = groups
-        basketCount = kept.count
+        basketCount = cache.rows.count
         if !basketRows.contains(where: { $0.url == basketPick }) { basketPick = basketRows.first?.url }
     }
 
