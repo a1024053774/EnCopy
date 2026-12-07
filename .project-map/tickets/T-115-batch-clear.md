@@ -2,7 +2,7 @@
 id: T-115
 title: 清理 500 行不再逐行查文字和逐行开事务
 type: build
-status: open
+status: closed
 blocked_by: [T-114]
 claimed_by: devin
 supersedes:
@@ -20,4 +20,6 @@ T-114 量出 10,000 行里一次清 500 行要约 1.0 秒，在主线程超过 5
 
 ## Resolution
 
-待收尾。
+完成。清理预览/执行批量取 `keptWords()`；成功移动的文件先写 `batch.json`，manifest 写成功后才用一个 SQLite 事务删除本批历史行。manifest 写失败时行不删并返回 nil，不会文件和记录都丢。
+
+新增批量删除检查改前编译失败（`evidence/T-115/check-red.log`），改后 `scripts/check.sh` 561 项通过。同一虚拟机同一 harness：10,000 行清 500 行 1033.6→217.0 ms，降 79%。证据 `evidence/T-115/hotspots.txt`。未做真机走查。
