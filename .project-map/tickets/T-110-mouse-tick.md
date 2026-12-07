@@ -2,7 +2,7 @@
 id: T-110
 title: 收起时静止指针不唤醒 30Hz 鼠标计时器
 type: build
-status: open
+status: closed
 blocked_by: [T-109]
 claimed_by: devin
 supersedes:
@@ -20,4 +20,8 @@ supersedes:
 
 ## Resolution
 
-待收尾。
+完成。绳子收着时，指针位置、屏幕/设置版本和绳上数量都没变，且没有等待中的菜单栏 reveal、没有没落完的缺口时，本次 30Hz tick 直接返回。揭示状态路径不改。
+
+检查：新增 helper 检查在改前编译失败（`evidence/T-110/check-red.log`），改后 `scripts/check.sh` 553 项通过（`check-green.log`）。
+
+同机 40 秒：`scripts/perf.sh tick every` 基线 0.228 s CPU（0.570%），静态跳过模式 0.094 s CPU（0.235%），降 59%。证据 `evidence/T-108/base-tick-every.txt`、`evidence/T-110/tick-skip-after.txt`。未做真机走查。
