@@ -19,6 +19,7 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 - 上游每个文件怎么处理、在哪一步动：[改造清单](specs/tendedero-fork-map.md)（2026-11-22 记录）。
 - Mac 性能优化：[T-107 识图卡住后，后面的图都不再识别](tickets/T-107-ocr-process.md)。
 - Mac 性能优化：[T-108 性能测量程序进仓库](tickets/T-108-perf-harness.md)。
+- Mac 性能优化：[T-109 绳子收着时圣诞灯不再渲染](tickets/T-109-hidden-lights.md)。
 
 ## Decisions so far
 
