@@ -3449,6 +3449,31 @@ public static class Program
             history.Remove(legacyPngPath);
             File.Delete(legacyPngPath);
 
+            // T-104 回归：私有图片吞入的像素哈希只算一次，但重复同图仍合并、不同图像仍分别入库
+            var hashProbeAPath = Path.Combine(rootTemp, "hash-probe-a.png");
+            WriteSamplePng(hashProbeAPath, 48, 32);
+            var hashProbeA = File.ReadAllBytes(hashProbeAPath);
+            var ingestA1 = history.IngestPrivateImage(hashProbeA, "HashProbe", ".png", DateTime.UtcNow, appName: null, ttlSeconds: null, twinWindowSeconds: 0);
+            var ingestA2 = history.IngestPrivateImage(hashProbeA, "HashProbe", ".png", DateTime.UtcNow.AddSeconds(30), appName: null, ttlSeconds: null, twinWindowSeconds: 0);
+            Check(ingestA1 is { IsNewFile: true } && ingestA2 is { IsNewFile: false } &&
+                string.Equals(ingestA1.FullPath, ingestA2.FullPath, StringComparison.OrdinalIgnoreCase),
+                "Re-ingesting the identical private image must reuse the same stored copy");
+            var hashProbeBPath = Path.Combine(rootTemp, "hash-probe-b.png");
+            WritePatternPng(hashProbeBPath, 49, 32);
+            var ingestB = history.IngestPrivateImage(File.ReadAllBytes(hashProbeBPath), "HashProbe", ".png", DateTime.UtcNow.AddSeconds(60), appName: null, ttlSeconds: null, twinWindowSeconds: 0);
+            Check(ingestB is { IsNewFile: true } &&
+                !string.Equals(ingestB.FullPath, ingestA1!.FullPath, StringComparison.OrdinalIgnoreCase),
+                "A different private image must still ingest as a separate stored copy");
+            foreach (var ingested in new[] { ingestA1!.FullPath, ingestB!.FullPath })
+            {
+                history.Remove(ingested);
+                File.Delete(ingested);
+            }
+            File.Delete(hashProbeAPath);
+            File.Delete(hashProbeBPath);
+            Check(Directory.GetFiles(DataFolder.ScreenshotsFolder, "HashProbe*.png").Length == 0,
+                "Hash probe copies must be cleaned before the dual-channel screenshot count assertion");
+
             // 同一张截图同时经由 Win+Shift+S（ScreenClippingHost.exe）写入剪贴板，即使 PNG 块字节不同（插入额外元数据块），像素一致也必须合并为同一件不挂双份
             var differentlyEncodedSamePixels = InjectPngTextChunk(fullPngBytes, "Software", "SnippingTool");
             Check(!differentlyEncodedSamePixels.SequenceEqual(fullPngBytes), "Test PNG byte streams must differ while pixels match");

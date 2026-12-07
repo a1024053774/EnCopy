@@ -186,9 +186,11 @@ public sealed class History : IDisposable
     {
         if (rawBytes is not { Length: > 0 }) return null;
 
+        var pxHash = PictureHash(rawBytes);
+        var legHash = LegacyBytePictureHash(rawBytes);
         lock (_dbLock)
         {
-            if (FindPictureHolding(rawBytes) is { } existingPath)
+            if (FindPictureHolding(pxHash, legHash) is { } existingPath)
             {
                 var prevUsed = LastUsedUtcOf(existingPath);
                 bool mergedTwin = twinWindowSeconds > 0 &&
@@ -245,7 +247,8 @@ public sealed class History : IDisposable
                 pngBytesForHash: rawBytes,
                 usedAt: recordedUtc,
                 appName: appName,
-                ttlSeconds: ttlSeconds);
+                ttlSeconds: ttlSeconds,
+                pictureHash: pxHash);
             return new ImageIngestResult(destPath, IsNewFile: true, MergedWithinTwinWindow: false);
         }
     }
@@ -260,10 +263,15 @@ public sealed class History : IDisposable
 
     public string? FindPictureHolding(byte[] pngBytes)
     {
+        var pxHash = PictureHash(pngBytes);
+        var legHash = LegacyBytePictureHash(pngBytes);
+        return FindPictureHolding(pxHash, legHash);
+    }
+
+    private string? FindPictureHolding(byte[] pxHash, byte[] legHash)
+    {
         lock (_dbLock)
         {
-            var pxHash = PictureHash(pngBytes);
-            var legHash = LegacyBytePictureHash(pngBytes);
             var rows = new List<(long Id, string Rel, byte[] Hash)>();
             using (var cmd = _db.CreateCommand())
             {
@@ -494,7 +502,8 @@ public sealed class History : IDisposable
         byte[]? pngBytesForHash = null,
         DateTime? usedAt = null,
         string? appName = null,
-        double? ttlSeconds = null)
+        double? ttlSeconds = null,
+        byte[]? pictureHash = null)
     {
         lock (_dbLock)
         {
@@ -508,7 +517,7 @@ public sealed class History : IDisposable
                 ? new DateTimeOffset(usedAt.Value.ToUniversalTime()).ToUnixTimeMilliseconds() / 1000.0
                 : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
             var hash = pngBytesForHash is not null
-                ? PictureHash(pngBytesForHash)
+                ? (pictureHash ?? PictureHash(pngBytesForHash))
                 : SHA256.HashData(Encoding.UTF8.GetBytes("image:" + storagePath));
 
             using var tx = _db.BeginTransaction();
