@@ -405,6 +405,7 @@ struct CheckFailed: Error { let message: String }
         try checkFiles()
         try checkImagesInBasket()
         try checkOCRProcess()
+        try checkHiddenMouseSkip()
         try checkRetention()
         try checkCleanup()
         try checkBasketList()
@@ -1207,6 +1208,23 @@ struct CheckFailed: Error { let message: String }
         _ = other.hang(try png("Outside 2.png"), quietly: true)
         pump(0.7); other.closeGaps()
         try check(FileManager.default.fileExists(atPath: outside.path) && other.history.count == 0, "A picture from elsewhere only leaves the line, as before")
+    }
+
+    /// T-110: an unmoved pointer lets most hidden mouse ticks sleep, but a
+    /// pending reveal or an open falling gap keeps them awake.
+    func checkHiddenMouseSkip() throws {
+        let state = HiddenMouseState(mouse: NSPoint(x: 10, y: 10), configuration: 1, liveCount: 1)
+        try check(shouldSkipHiddenTick(state: state, last: state, hotZoneSince: nil, hasOpenGaps: false),
+                  "An unmoved pointer with no pending reveal lets a hidden mouse tick sleep")
+        try check(!shouldSkipHiddenTick(state: state, last: nil, hotZoneSince: nil, hasOpenGaps: false),
+                  "The first hidden mouse tick still looks around")
+        try check(!shouldSkipHiddenTick(state: state, last: state, hotZoneSince: Date(), hasOpenGaps: false),
+                  "A pending menu-bar reveal keeps hidden mouse ticks awake")
+        try check(!shouldSkipHiddenTick(state: state, last: state, hotZoneSince: nil, hasOpenGaps: true),
+                  "An open falling gap keeps hidden mouse ticks awake")
+        let moved = HiddenMouseState(mouse: NSPoint(x: 11, y: 10), configuration: 1, liveCount: 1)
+        try check(!shouldSkipHiddenTick(state: moved, last: state, hotZoneSince: nil, hasOpenGaps: false),
+                  "A moved pointer is looked at again")
     }
 
     /// T-107: recognition is supervised outside the app process. A wedged
