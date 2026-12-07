@@ -34,7 +34,7 @@ T-093 基线里 1.1 GB 原图触发保留策略时，`Retention.Run` 串行缩�
 
 验证：
 
-- `powershell -ExecutionPolicy Bypass -File windows/scripts/check.ps1` 通过，最后一行 `[check] PASS`（`evidence/T-103-check-initial.log`）。回归断言要求一次并行批至少两张独立图片全部正确标记 `shrunk`。
+- `powershell -ExecutionPolicy Bypass -File windows/scripts/check.ps1` 通过，最后一行 `[check] PASS`（`evidence/T-103-check-reviewfix.log`）。回归断言要求一次并行批至少两张独立图片全部正确标记 `shrunk`。
 - 同一台机器、同一份模板数据（143 张 1024×1024 噪声 PNG，524,779,584 字节；`evidence/T-103-template-data`）、同一测量脚本 `evidence/tools/measure-retention-parallel.ps1`，前后交替各 3 轮（`evidence/T-103/measure/retention-parallel-results.json`）：
   - before：20851.402 / 17441.295 / 15655.697 ms，中位 17441.295 ms；
   - after：6562.858 / 3817.992 / 3047.810 ms，中位 3817.992 ms；
