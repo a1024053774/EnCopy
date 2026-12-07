@@ -405,6 +405,7 @@ struct CheckFailed: Error { let message: String }
         try checkFiles()
         try checkImagesInBasket()
         try checkOCRProcess()
+        try checkLargeTIFF()
         try checkHiddenMouseSkip()
         try checkBasketCache()
         try checkRetention()
@@ -1228,7 +1229,6 @@ struct CheckFailed: Error { let message: String }
                   "A moved pointer is looked at again")
     }
 
-
     /// T-112: unchanged basket rows are reused; every successful history
     /// write makes that reuse stale.
     func checkBasketCache() throws {
@@ -1251,6 +1251,34 @@ struct CheckFailed: Error { let message: String }
         history.remove(note)
         cached.countBasket()
         try check(cached.basketCacheRevision != second, "Forgetting a row invalidates reused basket rows")
+    }
+
+
+    /// T-113: a large uncompressed TIFF inside the pixel limit is not thrown
+    /// away only because its uncompressed bytes pass the PNG byte limit.
+    func checkLargeTIFF() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        UserDefaults.standard.set(true, forKey: "soundOff")
+        ClipboardWatcher.imagesEnabled = true
+        let width = 6016, height = 3384
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+                                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                            colorSpaceName: .deviceRGB, bytesPerRow: width * 4, bitsPerPixel: 32),
+              let tiff = bitmap.representation(using: .tiff, properties: [.compressionMethod: NSBitmapImageRep.TIFFCompression.none])
+        else { throw CheckFailed(message: "Could not make the large TIFF fixture") }
+        try check(tiff.count > 64 * 1024 * 1024, "The TIFF fixture is larger than the PNG byte limit")
+        let history = History(file: root.appendingPathComponent("large-tiff.sqlite"))
+        var hung: [URL] = []
+        let watcher = ClipboardWatcher(pasteboard: pasteboard, history: history, isSecureInput: { false }, frontApp: { "com.apple.finder" },
+                                       onNew: { hung.append($0) }, onAgain: { _ in })
+        watcher.start()
+        pasteboard.clearContents()
+        let item = NSPasteboardItem()
+        item.setData(tiff, forType: .tiff)
+        pasteboard.writeObjects([item])
+        for _ in 0..<200 where hung.isEmpty { pump(0.1) }
+        watcher.stop()
+        try check(hung.count == 1, "A large TIFF within the pixel limit is kept")
     }
 
     /// T-107: recognition is supervised outside the app process. A wedged
