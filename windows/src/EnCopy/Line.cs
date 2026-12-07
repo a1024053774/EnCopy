@@ -1553,13 +1553,22 @@ public sealed class Line : INotifyPropertyChanged
 
         var exists = new bool[prefiltered.Count];
         var dataFileBytes = new long[prefiltered.Count];
+        var privateRoot = DataFolder.RootPrefix;
         void StatItem(int index)
         {
             var full = prefiltered[index].Full;
-            exists[index] = File.Exists(full) || Directory.Exists(full);
-            if (exists[index] && DataFolder.Contains(full) && File.Exists(full))
+            bool fileExists = File.Exists(full);
+            exists[index] = fileExists || Directory.Exists(full);
+            if (fileExists && full.StartsWith(privateRoot, StringComparison.OrdinalIgnoreCase))
             {
-                dataFileBytes[index] = Retention.SafeFileLength(full);
+                try
+                {
+                    dataFileBytes[index] = new FileInfo(full).Length;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    dataFileBytes[index] = 0L;
+                }
             }
         }
         if (prefiltered.Count >= 256)
