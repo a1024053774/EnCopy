@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 import SQLite3
+import CryptoKit
+import UniformTypeIdentifiers
 
 // Read-only study harness. Isolated home (CFFIXED_USER_HOME), private pasteboard.
 enum Inbox { static var folder: URL! }
@@ -22,6 +24,41 @@ func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r)
 nonisolated(unsafe) var dump: [String] = []
 let zh = ["晾衣绳", "发票", "会议纪要", "今天下午三点", "性能优化", "历史记录", "剪贴板", "登机牌", "项目计划", "这是一段比较长的中文说明文字"]
 let en = ["performance", "invoice", "let value = compute()", "the quick brown fox", "meeting notes", "branch", "release", "func main() {", "return nil", "database"]
+
+func noisyPNG(_ width: Int, _ height: Int) throws -> Data {
+    let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.setFillColor(CGColor(red: 0.12, green: 0.14, blue: 0.18, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    let block = 64
+    for y in stride(from: 0, to: height, by: block) {
+        for x in stride(from: 0, to: width, by: block) {
+            let r = CGFloat(arc4random_uniform(180) + 40) / 255
+            let g = CGFloat(arc4random_uniform(180) + 40) / 255
+            let b = CGFloat(arc4random_uniform(180) + 40) / 255
+            context.setFillColor(CGColor(red: r, green: g, blue: b, alpha: 1))
+            context.fill(CGRect(x: x, y: y, width: min(block, width - x), height: min(block, height - y)))
+        }
+    }
+    let data = NSMutableData()
+    let output = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(output, context.makeImage()!, nil)
+    guard CGImageDestinationFinalize(output) else { throw NSError(domain: "perf", code: 1) }
+    return data as Data
+}
+
+func randomPNG(_ width: Int, _ height: Int) throws -> Data {
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
+    arc4random_buf(&bytes, bytes.count)
+    for i in stride(from: 3, to: bytes.count, by: 4) { bytes[i] = 255 }
+    let context = CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    let data = NSMutableData()
+    let output = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)!
+    CGImageDestinationAddImage(output, context.makeImage()!, nil)
+    guard CGImageDestinationFinalize(output) else { throw NSError(domain: "perf", code: 1) }
+    return data as Data
+}
 
 @MainActor func seed(_ n: Int) -> History {
     let h = History()
@@ -94,6 +131,50 @@ let en = ["performance", "invoice", "let value = compute()", "the quick brown fo
             line.revealed = false; pump(0.4); panel.orderOut(nil); pump(4)
             let a = cpu(); pump(40); let d = cpu() - a
             print(String(format: "tucked away, theme %@, window visible %d: %.3f s CPU per 40 s = %.3f%%", args[2], panel.isVisible ? 1 : 0, d, d / 40 * 100))
+        case "hotspots":
+            let png8k = try! noisyPNG(7680, 4320)
+            row("8K copied PNG, SHA-256 twice", 5) {
+                _ = SHA256.hash(data: png8k); _ = SHA256.hash(data: png8k)
+            }
+            print("8K PNG bytes\t\(png8k.count)")
+
+            let h = seed(10000)
+            let clearing = Clearing()
+            let urls = h.kept().prefix(500).map(\.url)
+            let clearStart = DispatchTime.now().uptimeNanoseconds
+            _ = clearing.clear(urls, reason: "manual", history: h)
+            print(String(format: "clear 500 of 10000 once ms\t%.1f", Double(DispatchTime.now().uptimeNanoseconds - clearStart) / 1e6))
+
+            let folder = DataFolder.url.appendingPathComponent("Screenshots", isDirectory: true)
+            try? FileManager.default.removeItem(at: folder)
+            try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let one = try! randomPNG(2000, 2000)
+            let first = folder.appendingPathComponent("Shot 000.png")
+            try! one.write(to: first)
+            for i in 1..<36 { try! FileManager.default.copyItem(at: first, to: folder.appendingPathComponent(String(format: "Shot %03d.png", i))) }
+            let h2 = History()
+            var db: OpaquePointer?; sqlite3_open(DataFolder.url.appendingPathComponent("History.sqlite").path, &db)
+            var ins: OpaquePointer?
+            sqlite3_prepare_v2(db, "INSERT INTO item (path,hash,modified,used) VALUES (?,?,?,?)", -1, &ins, nil)
+            let T = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+            let now = Date().timeIntervalSince1970
+            for i in 0..<36 {
+                let rel = String(format: "Screenshots/Shot %03d.png", i)
+                var hash = UInt64(i + 1)
+                sqlite3_bind_text(ins, 1, rel, -1, T); sqlite3_bind_blob(ins, 2, &hash, 8, T)
+                sqlite3_bind_double(ins, 3, now); sqlite3_bind_double(ins, 4, now)
+                sqlite3_step(ins); sqlite3_reset(ins)
+            }
+            sqlite3_finalize(ins); sqlite3_close(db)
+            let bytes = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []).reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+            print("retention original bytes\t\(bytes)")
+            let t0 = DispatchTime.now().uptimeNanoseconds
+            let c0 = cpu()
+            _ = Retention.run(history: h2, clearing: Clearing(), onLine: [], isKeptImage: { _ in true }, cap: 1, inBackground: true)
+            let deadline = Date().addingTimeInterval(300)
+            while h2.kept().filter(\.shrunk).count < 36, Date() < deadline { pump(0.1) }
+            let wall = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
+            print(String(format: "retention shrink 500MB wall ms\t%.1f\tcpu ms %.1f", wall, (cpu() - c0) * 1000))
         case "tick":
             // AppDelegate.tick()'s path while tucked away, 30 times a second.
             func band(_ s: NSScreen) -> NSRect { var h = s.frame.maxY - s.visibleFrame.maxY

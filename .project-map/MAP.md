@@ -82,3 +82,4 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 - Mac 性能优化：[T-112 篮子列表不再每次重算同样的行](tickets/T-112-basket-cache.md)。
 - Mac 性能优化：[T-113 大 TIFF 复制不再因为字节上限被丢掉](tickets/T-113-large-tiff.md)。
 
+- Mac 性能优化：[T-114 三项热点先测量，超过门槛才改](tickets/T-114-hotspots.md)。
