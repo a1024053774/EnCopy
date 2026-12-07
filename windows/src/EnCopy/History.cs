@@ -84,6 +84,7 @@ public sealed class History : IDisposable
                 ocr_text TEXT
             );
             CREATE INDEX IF NOT EXISTS item_hash ON item(hash);
+            CREATE INDEX IF NOT EXISTS item_used ON item(used DESC, id DESC);
             CREATE VIRTUAL TABLE IF NOT EXISTS item_text USING fts5(text, tokenize='trigram');
             """);
         EnsureColumnExists("item", "ocr_text", "TEXT");
@@ -1002,70 +1003,213 @@ public sealed class History : IDisposable
             }
 
             var conditions = new List<string>();
-            var parameters = new List<string>();
+            var parameters = new List<(string Name, string Value)>();
             if (longWords.Count > 0)
             {
                 var matchQuery = string.Join(" ", longWords.Select(w => $"\"{w.Replace("\"", "\"\"", StringComparison.Ordinal)}\""));
                 conditions.Add("item_text MATCH @p0");
-                parameters.Add(matchQuery);
+                parameters.Add(("@p0", matchQuery));
             }
             foreach (var sw in shortWords)
             {
                 string pName = $"@p{parameters.Count}";
                 conditions.Add($"instr(item_text.text, {pName}) > 0");
-                parameters.Add(sw);
+                parameters.Add((pName, sw));
             }
 
-            var sql = $"""
-                SELECT item.path, item.used, item.app
-                FROM item_text
-                JOIN item ON item.id = item_text.rowid
-                WHERE {string.Join(" AND ", conditions)}
-                ORDER BY item.used DESC, item.id DESC
-                """;
-
-            var onLineSet = new HashSet<string>(onLinePaths.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
-            var stale = new List<string>();
-
-            using (var cmd = _db.CreateCommand())
+            var whereSql = string.Join(" AND ", conditions);
+            var onlineKeys = onLinePaths
+                .Select(StoredKeyFor)
+                .Where(key => key is not null)
+                .Select(key => key!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            void BindSearchParameters(SqliteCommand command)
             {
-                cmd.CommandText = sql;
-                for (int i = 0; i < parameters.Count; i++)
+                foreach (var (name, value) in parameters)
                 {
-                    cmd.Parameters.AddWithValue($"@p{i}", parameters[i]);
+                    command.Parameters.AddWithValue(name, value);
+                }
+            }
+
+            bool OnlineRowMatches(long id)
+            {
+                using var matchCmd = _db.CreateCommand();
+                matchCmd.CommandText = $"""
+                    SELECT 1
+                    FROM item
+                    CROSS JOIN item_text ON item_text.rowid = item.id
+                    WHERE item.id = @onlineRowId AND {whereSql}
+                    LIMIT 1
+                    """;
+                BindSearchParameters(matchCmd);
+                matchCmd.Parameters.AddWithValue("@onlineRowId", id);
+                using var matchReader = matchCmd.ExecuteReader();
+                return matchReader.Read();
+            }
+
+            var onlineCandidates = new Dictionary<long, string>();
+            if (onlineKeys.Count > 0)
+            {
+                var keyParameterNames = new List<string>();
+                using (var lookupCmd = _db.CreateCommand())
+                {
+                    for (int i = 0; i < onlineKeys.Count; i++)
+                    {
+                        var name = $"@lookup{i}";
+                        keyParameterNames.Add(name);
+                        lookupCmd.Parameters.AddWithValue(name, onlineKeys[i]);
+                    }
+                    lookupCmd.CommandText = $"SELECT id, path FROM item WHERE path IN ({string.Join(", ", keyParameterNames)})";
+                    using var lookupReader = lookupCmd.ExecuteReader();
+                    while (lookupReader.Read())
+                    {
+                        onlineCandidates[lookupReader.GetInt64(0)] = lookupReader.GetString(1);
+                    }
                 }
 
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
+                var missingKeys = onlineKeys
+                    .Where(key => !onlineCandidates.Values.Contains(key, StringComparer.Ordinal))
+                    .ToList();
+                if (missingKeys.Count > 0)
                 {
-                    var rel = reader.GetString(0);
-                    var usedUnix = reader.GetDouble(1);
-                    var app = reader.IsDBNull(2) ? null : reader.GetString(2);
-                    var abs = AbsolutePath(rel);
-                    var full = Path.GetFullPath(abs);
-                    if (onLineSet.Contains(full))
+                    var missing = new HashSet<string>(missingKeys, StringComparer.OrdinalIgnoreCase);
+                    using var scanCmd = _db.CreateCommand();
+                    scanCmd.CommandText = "SELECT id, path FROM item";
+                    using var scanReader = scanCmd.ExecuteReader();
+                    while (scanReader.Read())
                     {
-                        found.OnLine.Add(full);
+                        var path = scanReader.GetString(1);
+                        if (missing.Contains(path))
+                        {
+                            onlineCandidates[scanReader.GetInt64(0)] = path;
+                        }
                     }
-                    else if (found.Basket.Count < limit)
+                }
+            }
+
+            var onlineRows = new List<(long Id, string Path)>();
+            foreach (var (id, path) in onlineCandidates)
+            {
+                if (OnlineRowMatches(id))
+                {
+                    onlineRows.Add((id, path));
+                    found.OnLine.Add(Path.GetFullPath(AbsolutePath(path)));
+                }
+            }
+
+            var onlineIdParameterNames = new List<string>();
+            for (int i = 0; i < onlineRows.Count; i++)
+            {
+                onlineIdParameterNames.Add($"@line{i}");
+            }
+            var onlineFilter = onlineIdParameterNames.Count > 0
+                ? $"item.id IN ({string.Join(", ", onlineIdParameterNames)})"
+                : "0 = 1";
+
+            long totalMatches = 0;
+            if (limit != int.MaxValue)
+            {
+                using var countCmd = _db.CreateCommand();
+                countCmd.CommandText = $"""
+                    SELECT COUNT(*)
+                    FROM item_text
+                    JOIN item ON item.id = item_text.rowid
+                    WHERE {whereSql}
+                    """;
+                BindSearchParameters(countCmd);
+                using var countReader = countCmd.ExecuteReader();
+                if (countReader.Read())
+                {
+                    totalMatches = countReader.GetInt64(0);
+                }
+                if (totalMatches == 0)
+                {
+                    return found;
+                }
+            }
+
+            var useRecencyOrderedScan = longWords.Count == 0 && shortWords.Count > 0;
+            string RowSql(bool firstPage)
+            {
+                var paging = firstPage ? "" : "AND (item.used < @lastUsed OR (item.used = @lastUsed AND item.id < @lastId))";
+                var fromSql = useRecencyOrderedScan
+                    ? "item CROSS JOIN item_text ON item_text.rowid = item.id"
+                    : "item_text JOIN item ON item.id = item_text.rowid";
+                return $"""
+                    SELECT item.id, item.path, item.used, item.app
+                    FROM {fromSql}
+                    WHERE {whereSql}{(onlineIdParameterNames.Count > 0 ? $" AND NOT ({onlineFilter})" : "")}
+                    {paging}
+                    ORDER BY item.used DESC, item.id DESC
+                    LIMIT @take
+                    """;
+            }
+
+            var stale = new List<string>();
+            long staleBeforeFilled = 0;
+            var firstPage = true;
+            double lastUsed = 0;
+            long lastId = 0;
+            while (found.Basket.Count < limit)
+            {
+                int take = limit == int.MaxValue ? int.MaxValue : Math.Max(1, Math.Min(500, limit - found.Basket.Count));
+                var rowsRead = 0;
+                using (var cmd = _db.CreateCommand())
+                {
+                    cmd.CommandText = RowSql(firstPage);
+                    if (!firstPage)
                     {
+                        cmd.Parameters.AddWithValue("@lastUsed", lastUsed);
+                        cmd.Parameters.AddWithValue("@lastId", lastId);
+                    }
+                    foreach (var (name, value) in parameters)
+                    {
+                        cmd.Parameters.AddWithValue(name, value);
+                    }
+                    for (int i = 0; i < onlineRows.Count; i++)
+                    {
+                        cmd.Parameters.AddWithValue(onlineIdParameterNames[i], onlineRows[i].Id);
+                    }
+                    cmd.Parameters.AddWithValue("@take", take);
+
+                    using var reader = cmd.ExecuteReader();
+                    while (reader.Read())
+                    {
+                        rowsRead++;
+                        lastId = reader.GetInt64(0);
+                        var rel = reader.GetString(1);
+                        var usedUnix = reader.GetDouble(2);
+                        var app = reader.IsDBNull(3) ? null : reader.GetString(3);
+                        lastUsed = usedUnix;
+                        var abs = AbsolutePath(rel);
                         if (ExistsOnDisk(abs))
                         {
-                            found.BasketTotal++;
                             found.Basket.Add(abs);
                             found.Entries.Add(new StoredEntry(abs, rel, usedUnix, app));
                         }
                         else
                         {
+                            staleBeforeFilled++;
                             stale.Add(rel);
                         }
-                    }
-                    else
-                    {
-                        found.BasketTotal++;
+                        if (found.Basket.Count >= limit)
+                        {
+                            break;
+                        }
                     }
                 }
+
+                firstPage = false;
+                if (rowsRead < take)
+                {
+                    break;
+                }
             }
+
+            found.BasketTotal = limit == int.MaxValue
+                ? found.Basket.Count
+                : (int)Math.Max(0, totalMatches - onlineRows.Count - staleBeforeFilled);
 
             foreach (var rel in stale)
             {
