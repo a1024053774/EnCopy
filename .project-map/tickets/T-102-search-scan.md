@@ -52,4 +52,4 @@ T-093 基线显示 5 万条历史里搜索短词成本最高：`a` 中位约 74 
 
 检查：`powershell -ExecutionPolicy Bypass -File windows/scripts/check.ps1` 通过，最后一行 `[check] PASS`（`evidence/T-102-check-final2.log`）。
 
-提交号：待填。
+提交号：f80a3fd。
