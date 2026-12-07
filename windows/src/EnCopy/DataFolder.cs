@@ -52,12 +52,14 @@ public static class DataFolder
     /// <summary>
     /// 判断指定路径是否位于 EnCopy 私有数据目录下，避免清理或撤回操作误删外部原文件。
     /// </summary>
+    internal static string RootPrefix =>
+        Path.GetFullPath(Root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+
     public static bool Contains(string path)
     {
-        var rootFull = Path.GetFullPath(Root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-            + Path.DirectorySeparatorChar;
         var targetFull = Path.GetFullPath(path);
-        return targetFull.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase);
+        return targetFull.StartsWith(RootPrefix, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
