@@ -18,6 +18,7 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 - Windows 版边界：全部源码与脚本放在 `windows/`（脚本在 `windows/scripts/`），Mac 版 `Sources/`、`Package.swift`、`scripts/` 和 `docs/index.html` 一律不动；Windows 包 `EnCopy-windows-x64.zip` 绝不单独占 GitHub `releases/latest`，以免破坏 Mac 版对 `EnCopy.dmg` 的自动更新。
 - 上游每个文件怎么处理、在哪一步动：[改造清单](specs/tendedero-fork-map.md)（2026-11-22 记录）。
 - Mac 性能优化：[T-107 识图卡住后，后面的图都不再识别](tickets/T-107-ocr-process.md)。
+- Mac 性能优化：[T-108 性能测量程序进仓库](tickets/T-108-perf-harness.md)。
 
 ## Decisions so far
 
