@@ -1,6 +1,131 @@
 import AppKit
 import Vision
 
+/// Text recognition in a short-lived child process. Vision can wedge inside
+/// one process; the child is where that can happen, so the line can end it
+/// and read the next picture.
+enum ImageTextRecognition {
+    static let childArgument = "--encopy-ocr"
+
+    /// The OCR child does one file and writes one line: `ok:` plus the
+    /// text's UTF-8 bytes in base64, or `fail:`. It never opens the history.
+    nonisolated static func runChildIfNeeded(_ arguments: [String]) -> Bool {
+        guard let index = arguments.firstIndex(of: childArgument), index + 1 < arguments.count else { return false }
+        let parent = getppid()
+        DispatchQueue.global(qos: .utility).async {
+            while true {
+                if getppid() != parent || kill(parent, 0) != 0 { _Exit(0) }
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
+        let url = URL(fileURLWithPath: arguments[index + 1])
+        guard let text = recognizeInProcess(url) else {
+            print("fail:")
+            return true
+        }
+        print("ok:" + Data(text.utf8).base64EncodedString())
+        return true
+    }
+
+    /// The text in a picture, or in a recording's first frame.
+    nonisolated static func recognizeInProcess(_ url: URL) -> String? {
+        guard let image = makeThumbnail(url, maxPixels: 2400)?
+            .cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = true
+        request.automaticallyDetectsLanguage = true
+        do {
+            try VNImageRequestHandler(cgImage: image).perform([request])
+        } catch {
+            return nil
+        }
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+    }
+}
+
+/// One child process at a time per reader. The reader blocks in the worker
+/// that launched it; `cancel` ends a wedged child so no process outlives it.
+final class ImageTextProcess {
+    private final class OutputBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data = Data()
+        func append(_ piece: Data) {
+            lock.lock()
+            data.append(piece)
+            lock.unlock()
+        }
+        func take() -> Data {
+            lock.lock()
+            defer { lock.unlock() }
+            return data
+        }
+    }
+
+    private let executable: URL
+    private let argumentsForURL: (URL) -> [String]
+    private let lock = NSLock()
+    private var running: [Int32: Process] = [:]
+
+    init(executable: URL? = nil, arguments: ((URL) -> [String])? = nil) {
+        self.executable = executable ?? Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
+        self.argumentsForURL = arguments ?? { [ImageTextRecognition.childArgument, $0.path] }
+    }
+
+    func runningProcessIDs() -> [Int32] {
+        lock.lock()
+        defer { lock.unlock() }
+        return Array(running.keys)
+    }
+
+    func cancel() {
+        lock.lock()
+        let processes = Array(running.values)
+        lock.unlock()
+        for process in processes where process.isRunning { process.terminate() }
+        let deadline = Date().addingTimeInterval(1)
+        while Date() < deadline, processes.contains(where: \.isRunning) {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        for process in processes where process.isRunning { kill(process.processIdentifier, SIGKILL) }
+    }
+
+    func recognize(_ url: URL) -> String? {
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = argumentsForURL(url)
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+        lock.lock()
+        running[process.processIdentifier] = process
+        lock.unlock()
+        defer {
+            lock.lock()
+            running[process.processIdentifier] = nil
+            lock.unlock()
+        }
+        let box = OutputBox()
+        let drained = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .utility).async {
+            while true {
+                let piece = output.fileHandleForReading.availableData
+                if piece.isEmpty { break }
+                box.append(piece)
+            }
+            drained.signal()
+        }
+        process.waitUntilExit()
+        drained.wait()
+        let data = box.take()
+        guard process.terminationReason == .exit, process.terminationStatus == 0,
+              let line = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).first else { return nil }
+        guard line.hasPrefix("ok:"), let decoded = Data(base64Encoded: String(line.dropFirst(3))) else { return nil }
+        return String(decoding: decoded, as: UTF8.self)
+    }
+}
+
 /// The words on the non-text items that hang, so the line can be searched.
 /// A screenshot's or a recording's are read once with the system's text
 /// recognition when it hangs, on this Mac and in the background, and kept
@@ -13,12 +138,41 @@ final class SearchIndex {
     private struct Entry: Codable {
         var modified: Double
         var text: String
+        /// False when only a copied picture's name was indexed because its
+        /// recognition failed; it is tried again the next time EnCopy starts.
+        var complete: Bool?
+    }
+
+    private struct RecognitionResult {
+        var text: String
+        var complete = true
+    }
+
+    private final class RecognitionBox: @unchecked Sendable {
+        private var result: String??
+        private let lock = NSLock()
+        func finish(_ text: String?) {
+            lock.lock()
+            result = .some(text)
+            lock.unlock()
+        }
+        func take() -> String?? {
+            lock.lock()
+            defer { lock.unlock() }
+            return result
+        }
     }
 
     private var entries: [String: Entry] = [:]
     private var reading: Set<String> = []
+    /// Failed or timed out here: not queued again until EnCopy starts again.
+    private var failed: Set<String> = []
     private var saveWork: DispatchWorkItem?
     private let queue = DispatchQueue(label: "app.encopy.read-text", qos: .utility)
+    nonisolated private static let workers = DispatchQueue(label: "app.encopy.read-text-worker", qos: .utility, attributes: .concurrent)
+    nonisolated private let recognizeImage: (URL) -> String?
+    nonisolated private let cancelRecognition: () -> Void
+    nonisolated private let recognitionTimeout: TimeInterval
     /// Called when new words arrive, so a search under way sees them.
     var onChange: () -> Void = {}
     /// The words read from one picture, when they are ready.
@@ -26,12 +180,27 @@ final class SearchIndex {
 
     private static let file = DataFolder.url.appendingPathComponent("SearchIndex.json")
 
-    init() {
+    init(recognitionTimeout: TimeInterval = 120,
+         recognizeImage: ((URL) -> String?)? = nil,
+         cancelRecognition: (() -> Void)? = nil) {
+        if let recognizeImage {
+            self.recognizeImage = recognizeImage
+            self.cancelRecognition = cancelRecognition ?? {}
+            self.recognitionTimeout = recognitionTimeout
+        } else {
+            let process = ImageTextProcess()
+            self.recognizeImage = { process.recognize($0) }
+            self.cancelRecognition = { process.cancel() }
+            self.recognitionTimeout = recognitionTimeout
+        }
         if let data = try? Data(contentsOf: Self.file),
            let saved = try? JSONDecoder().decode([String: Entry].self, from: data) {
             entries = saved
         }
     }
+
+    /// Ends the child reading now, when EnCopy is going away.
+    func stop() { cancelRecognition() }
 
     /// Keeps the words of exactly what hangs: reads what is new or changed,
     /// forgets what left. Cheap when nothing changed.
@@ -43,19 +212,29 @@ final class SearchIndex {
         for url in urls where !isText(url) { read(url) }
     }
 
-    private func read(_ url: URL) {
+    /// A history picture being caught up with. Its cached entry is not
+    /// enough: the history needs its own completion mark.
+    func readAgain(_ url: URL) { read(url, force: true) }
+
+    private func read(_ url: URL, force: Bool = false) {
         let path = url.path
-        guard !reading.contains(path), let modified = Note.modificationDate(url)?.timeIntervalSince1970 else { return }
-        if entries[path]?.modified == modified { return }
+        guard !reading.contains(path), !failed.contains(path),
+              let modified = Note.modificationDate(url)?.timeIntervalSince1970 else { return }
+        if !force, entries[path]?.modified == modified, entries[path]?.complete != false { return }
         reading.insert(path)
         queue.async { [weak self] in
-            let text = Self.recognize(url)
+            guard let self else { return }
+            let result = self.recognize(url)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let self else { return }
                     self.reading.remove(path)
-                    self.entries[path] = Entry(modified: modified, text: Self.fold(text ?? ""))
-                    self.onRead(url, text ?? "")
+                    guard let result else {
+                        self.failed.insert(path)
+                        return
+                    }
+                    if !result.complete { self.failed.insert(path) }
+                    self.entries[path] = Entry(modified: modified, text: Self.fold(result.text), complete: result.complete)
+                    self.onRead(url, result.text)
                     self.scheduleSave()
                     self.onChange()
                 }
@@ -63,29 +242,39 @@ final class SearchIndex {
         }
     }
 
-    /// The text in a picture, or in a recording's first frame.
-    nonisolated private static func recognize(_ url: URL) -> String? {
+    /// The text in a picture, or in a recording's first frame. Files and
+    /// lists are found by name without involving Vision or the child.
+    nonisolated private func recognize(_ url: URL) -> RecognitionResult? {
         // A file is found by its name and its folder, not by reading a picture of it.
         let name = url.lastPathComponent + " " + url.deletingLastPathComponent().lastPathComponent
-        if isFileList(url) { return FileList.words(FileList.paths(url)) }
-        if isFile(url) { return name }
+        if isFileList(url) { return RecognitionResult(text: FileList.words(FileList.paths(url))) }
+        if isFile(url) { return RecognitionResult(text: name) }
         // A picture or video copied in Finder is found by its name too, as
         // in Finder; EnCopy's own screenshots only by what they show (review 2, on #4).
         let own = url.standardizedFileURL.path.hasPrefix(DataFolder.url.standardizedFileURL.path + "/")
         let named = own ? nil : name
-        guard let image = makeThumbnail(url, maxPixels: 2400)?
-            .cgImage(forProposedRect: nil, context: nil, hints: nil) else { return named }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
-        request.automaticallyDetectsLanguage = true
-        do {
-            try VNImageRequestHandler(cgImage: image).perform([request])
-        } catch {
+        guard let seen = recognizeWithTimeout(url) else {
+            return named.map { RecognitionResult(text: $0, complete: false) }
+        }
+        return RecognitionResult(text: named.map { $0 + "\n" + seen } ?? seen)
+    }
+
+    /// Even a recognizer that never returns only occupies its own worker;
+    /// after the timeout the serial queue goes on to the next picture. The
+    /// production recognizer's child is terminated by `cancelRecognition`.
+    nonisolated private func recognizeWithTimeout(_ url: URL) -> String? {
+        let semaphore = DispatchSemaphore(value: 0)
+        let box = RecognitionBox()
+        Self.workers.async {
+            box.finish(self.recognizeImage(url))
+            semaphore.signal()
+        }
+        guard semaphore.wait(timeout: .now() + recognitionTimeout) == .success else {
+            cancelRecognition()
             return nil
         }
-        let seen = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
-        return named.map { $0 + "\n" + seen } ?? seen
+        if let result = box.take() { return result }
+        return nil
     }
 
     /// Whether an item has every word of the search, ignoring case, accents

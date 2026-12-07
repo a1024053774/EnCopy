@@ -68,6 +68,18 @@ final class History {
         if !columns.contains("shrunk") {
             attempt("add shrunk column") { try run("ALTER TABLE item ADD COLUMN shrunk INTEGER NOT NULL DEFAULT 0", bind: { _ in }) }
         }
+        // The file modification time when a picture was last read. NULL means
+        // it still waits for recognition; rows that already have words count as read.
+        if !columns.contains("ocr_modified") {
+            attempt("add OCR column") { try run("ALTER TABLE item ADD COLUMN ocr_modified REAL", bind: { _ in }) }
+            attempt("mark rows with words as read") {
+                try run("""
+                    UPDATE item SET ocr_modified = modified
+                    WHERE ocr_modified IS NULL AND EXISTS (
+                        SELECT 1 FROM item_text WHERE item_text.rowid = item.id AND item_text.text != '')
+                    """, bind: { _ in })
+            }
+        }
     }
 
     deinit { sqlite3_close(db) }
@@ -324,22 +336,25 @@ final class History {
     /// from it once they are ready. Nil text keeps whatever words it has.
     /// `contents` is a copied picture's bytes, kept as its hash so the same
     /// picture copied again finds this row (review 2, on #11).
-    func recordImage(_ url: URL, text: String?, contents: Data? = nil) {
+    func recordImage(_ url: URL, text: String?, contents: Data? = nil, recognized: Bool? = nil) {
         guard !isText(url), let path = relativePath(url), FileManager.default.fileExists(atPath: url.path),
               let modified = Note.modificationDate(url)?.timeIntervalSince1970 else { return }
+        let read = recognized ?? (text != nil)
         let hash = contents.map(Self.pictureHash) ?? Data(SHA256.hash(data: Data(("image:" + path).utf8)))
         let used = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate)?
             .timeIntervalSince1970 ?? Date().timeIntervalSince1970
         attempt("record image") {
             try transaction {
                 try run("""
-                    INSERT INTO item (path, hash, modified, used) VALUES (?, ?, ?, ?)
-                    ON CONFLICT(path) DO UPDATE SET modified = excluded.modified
+                    INSERT INTO item (path, hash, modified, used, ocr_modified) VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(path) DO UPDATE SET modified = excluded.modified,
+                        ocr_modified = COALESCE(excluded.ocr_modified, item.ocr_modified)
                     """, bind: { stmt in
                         bind(stmt, 1, path)
                         bind(stmt, 2, hash)
                         bind(stmt, 3, modified)
                         bind(stmt, 4, used)
+                        if read { bind(stmt, 5, modified) } else { sqlite3_bind_null(stmt, 5) }
                     })
                 let id = try scalar("SELECT id FROM item WHERE path = ?", bind: { bind($0, 1, path) })
                 guard id != 0 else { throw Failure(message: "the picture's row is missing after the upsert") }
@@ -426,6 +441,25 @@ final class History {
                 try run("DELETE FROM item WHERE path = ?", bind: { bind($0, 1, path) })
             }
         }
+    }
+
+    /// When this picture was last read to the end, or nil if it never was.
+    func imageReadModified(_ url: URL) -> TimeInterval? {
+        guard let path = relativePath(url), let stmt = try? prepare("SELECT ocr_modified FROM item WHERE path = ?") else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        bind(stmt, 1, path)
+        guard sqlite3_step(stmt) == SQLITE_ROW, sqlite3_column_type(stmt, 0) != SQLITE_NULL else { return nil }
+        return sqlite3_column_double(stmt, 0)
+    }
+
+    /// Pictures in the history still waiting for recognition, newest first.
+    /// Missing files are left to the same cleanup paths as before.
+    func unreadImages() -> [URL] {
+        let paths = (try? strings("""
+            SELECT path FROM item WHERE ocr_modified IS NULL
+            ORDER BY used DESC, id DESC
+            """, bind: { _ in })) ?? []
+        return paths.map(absoluteURL).filter { !isText($0) && !isFileList($0) && !isRecording($0) }
     }
 
     /// The words already folded. Words of three characters or more go to the

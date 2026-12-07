@@ -105,6 +105,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if ClipboardWatcher.isEnabled { clipboardWatcher.start() }
         line.clearExpired()
         retentionIfDue()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            self?.line.recognizeHistoryImages()
+        }
         let expiry = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 // Not while you are picking: nothing leaves under your hand.
@@ -267,6 +270,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        line.stopImageRecognition()
         if Inbox.isEnabled { Inbox.restore() }
         Share.shared.clearAll()
     }

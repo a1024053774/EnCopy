@@ -404,6 +404,7 @@ struct CheckFailed: Error { let message: String }
         try checkVerificationCodes()
         try checkFiles()
         try checkImagesInBasket()
+        try checkOCRProcess()
         try checkRetention()
         try checkCleanup()
         try checkBasketList()
@@ -1202,6 +1203,134 @@ struct CheckFailed: Error { let message: String }
         _ = other.hang(try png("Outside 2.png"), quietly: true)
         pump(0.7); other.closeGaps()
         try check(FileManager.default.fileExists(atPath: outside.path) && other.history.count == 0, "A picture from elsewhere only leaves the line, as before")
+    }
+
+    /// T-107: recognition is supervised outside the app process. A wedged
+    /// read cannot keep the next picture from being read, a real wedged child
+    /// is ended, and unread pictures in an old history are caught up once.
+    func checkOCRProcess() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        UserDefaults.standard.set(true, forKey: "soundOff")
+        let first = try png("OCR first.png")
+        let second = try png("OCR second.png")
+        let calls = NSMutableArray()
+        let hanging = SearchIndex(recognitionTimeout: 0.2, recognizeImage: { url in
+            calls.add(url.lastPathComponent)
+            if url == first {
+                while true { Thread.sleep(forTimeInterval: 1) }
+            }
+            return "second ocr words"
+        }, cancelRecognition: {})
+        hanging.update([first, second])
+        for _ in 0..<80 where !hanging.matches(second, SearchIndex.words("second")) { pump(0.05) }
+        try check(hanging.matches(second, SearchIndex.words("second ocr")) && !hanging.matches(first, SearchIndex.words("second")),
+                  "A recognizer that never returns for the first picture does not stop the second")
+        hanging.update([first, second])
+        pump(0.4)
+        try check(calls.count == 2, "A timed-out picture is not queued again during this run")
+
+        let speaker = ImageTextProcess(executable: URL(fileURLWithPath: "/bin/sh"), arguments: { _ in ["-c", "printf 'ok:Y2hpbGQgd29yZHM=\\n'"] })
+        try check(speaker.recognize(first) == "child words", "A child process prints one picture's words back")
+
+        let sleeper = ImageTextProcess(executable: URL(fileURLWithPath: "/bin/sh"), arguments: { _ in ["-c", "exec sleep 30"] })
+        let supervised = SearchIndex(recognitionTimeout: 0.2,
+                                     recognizeImage: { sleeper.recognize($0) },
+                                     cancelRecognition: { sleeper.cancel() })
+        supervised.update([first])
+        for _ in 0..<20 where sleeper.runningProcessIDs().isEmpty { pump(0.05) }
+        let pids = sleeper.runningProcessIDs()
+        try check(pids.count == 1, "A real child process starts for one recognition")
+        var gone = false
+        for _ in 0..<80 {
+            if !pids.isEmpty, pids.allSatisfy({ kill($0, 0) != 0 }), sleeper.runningProcessIDs().isEmpty { gone = true; break }
+            pump(0.05)
+        }
+        try check(gone, "A child that never returns is ended when its time is up")
+
+        // Coalescing: two answers arriving together cause one published
+        // refresh while the line is down.
+        let both = SearchIndex(recognitionTimeout: 1, recognizeImage: { _ in "coalesced words" }, cancelRecognition: {})
+        let coalesced = Line(pasteboard: pasteboard, desktop: root, history: History(file: root.appendingPathComponent("ocr-coalesce.sqlite")), search: both)
+        coalesced.maxItems = 100; coalesced.visibleCount = 8; coalesced.revealed = true
+        pump(0.2)
+        var refreshes = 0
+        let token = coalesced.objectWillChange.sink { refreshes += 1 }
+        both.onChange()
+        pump(0.05)
+        both.onChange()
+        pump(0.4)
+        try check(refreshes == 1, "Recognition results inside 250 ms share one refresh")
+        coalesced.revealed = false
+        pump(0.1)
+        let beforeHidden = refreshes
+        both.onChange()
+        pump(0.3)
+        try check(refreshes == beforeHidden, "Recognition results do not refresh a tucked-away line")
+        withExtendedLifetime(token) {}
+
+        // A history from before the OCR column existed. The row with words is
+        // already read; the empty rows are read newest first, then never again.
+        let saved = Inbox.folder
+        defer { Inbox.folder = saved }
+        Inbox.folder = DataFolder.url.appendingPathComponent("OCR check shots", isDirectory: true)
+        let older = try png("OCR older.png", in: Inbox.folder)
+        let newer = try png("OCR newer.png", in: Inbox.folder)
+        let written = try png("OCR written.png", in: Inbox.folder)
+        let base = DataFolder.url.standardizedFileURL.path + "/"
+        func rel(_ url: URL) -> String { String(url.standardizedFileURL.path.dropFirst(base.count)) }
+        let old = root.appendingPathComponent("ocr-old.sqlite")
+        var db: OpaquePointer?
+        sqlite3_open(old.path, &db)
+        sqlite3_exec(db, "CREATE TABLE item (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, hash BLOB NOT NULL, modified REAL NOT NULL, used REAL NOT NULL)", nil, nil, nil)
+        sqlite3_exec(db, "CREATE VIRTUAL TABLE item_text USING fts5(text, tokenize='trigram')", nil, nil, nil)
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        func add(_ id: Int, _ url: URL, _ text: String, _ used: TimeInterval) {
+            var stmt: OpaquePointer?
+            sqlite3_prepare_v2(db, "INSERT INTO item (id,path,hash,modified,used) VALUES (?,?,?,?,?)", -1, &stmt, nil)
+            sqlite3_bind_int64(stmt, 1, Int64(id))
+            sqlite3_bind_text(stmt, 2, rel(url), -1, transient)
+            sqlite3_bind_text(stmt, 3, "hash\(id)", -1, transient)
+            sqlite3_bind_double(stmt, 4, used)
+            sqlite3_bind_double(stmt, 5, used)
+            sqlite3_step(stmt)
+            sqlite3_finalize(stmt)
+            sqlite3_prepare_v2(db, "INSERT INTO item_text (rowid,text) VALUES (?,?)", -1, &stmt, nil)
+            sqlite3_bind_int64(stmt, 1, Int64(id))
+            sqlite3_bind_text(stmt, 2, text, -1, transient)
+            sqlite3_step(stmt)
+            sqlite3_finalize(stmt)
+        }
+        let now = Date().timeIntervalSince1970
+        add(1, older, "", now - 100)
+        add(2, newer, "", now)
+        add(3, written, "already read words", now - 50)
+        sqlite3_close(db)
+        let history = History(file: old)
+        try check(history.imageReadModified(written) != nil && history.imageReadModified(older) == nil && history.imageReadModified(newer) == nil,
+                  "Opening an old history marks rows that already have words as read")
+        let backfillCalls = NSMutableArray()
+        let reader = SearchIndex(recognitionTimeout: 1, recognizeImage: { url in
+            backfillCalls.add(url.lastPathComponent)
+            return "backfill " + url.lastPathComponent
+        }, cancelRecognition: {})
+        let line = Line(pasteboard: pasteboard, desktop: root, history: history, search: reader)
+        line.recognizeHistoryImages()
+        for _ in 0..<80 where history.imageReadModified(older) == nil || history.imageReadModified(newer) == nil { pump(0.05) }
+        let order = backfillCalls.map { $0 as! String }
+        try check(order == [newer.lastPathComponent, older.lastPathComponent]
+                  && history.words(of: newer)?.contains("backfill") == true && history.words(of: older)?.contains("backfill") == true,
+                  "Unread pictures in the history are caught up newest first and marked")
+        let againCalls = NSMutableArray()
+        let againReader = SearchIndex(recognitionTimeout: 1, recognizeImage: { url in
+            againCalls.add(url.lastPathComponent)
+            return "again"
+        }, cancelRecognition: {})
+        let reopenedHistory = History(file: old)
+        let reopened = Line(pasteboard: pasteboard, desktop: root, history: reopenedHistory, search: againReader)
+        reopened.recognizeHistoryImages()
+        pump(0.4)
+        try check(againCalls.count == 0 && reopenedHistory.unreadImages().isEmpty,
+                  "Starting again does not read pictures already marked as read")
     }
 
     /// A large picture in EnCopy's folder, for shrinking.
@@ -3439,6 +3568,7 @@ struct CheckFailed: Error { let message: String }
 
 @main struct RunChecks {
     @MainActor static func main() {
+        if ImageTextRecognition.runChildIfNeeded(CommandLine.arguments) { exit(0) }
         guard Bundle.main.bundleIdentifier == "local.encopy.checks", CommandLine.arguments.count == 2,
               NSHomeDirectory() != String(cString: getpwuid(getuid())!.pointee.pw_dir) else {
             fatalError("Run with scripts/check.sh")
