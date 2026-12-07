@@ -2,7 +2,7 @@
 id: T-099
 title: 降低清理预览的大历史文件扫描成本
 type: build
-status: done
+status: closed
 blocked_by: [T-093]
 claimed_by: devin
 supersedes: []

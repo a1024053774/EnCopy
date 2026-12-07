@@ -2,7 +2,7 @@
 id: T-098
 title: 修复微软拼音组合串提前触发搜索
 type: build
-status: done
+status: closed
 blocked_by: [T-092]
 claimed_by: devin
 supersedes: []

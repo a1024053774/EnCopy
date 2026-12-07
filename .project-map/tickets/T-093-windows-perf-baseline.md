@@ -2,7 +2,7 @@
 id: T-093
 title: Windows 性能基线和测量脚本
 type: build
-status: done
+status: closed
 blocked_by: [T-091]
 claimed_by: devin
 supersedes:

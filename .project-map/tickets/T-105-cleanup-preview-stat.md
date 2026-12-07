@@ -2,7 +2,7 @@
 id: T-105
 title: 降低清理预览重复文件统计
 type: build
-status: done
+status: closed
 blocked_by: [T-093]
 claimed_by: devin
 supersedes:
