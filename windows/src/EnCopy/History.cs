@@ -993,7 +993,7 @@ public sealed class History : IDisposable
     {
         lock (_dbLock)
         {
-            var key = StoredKeyFor(fullPath);
+            var key = ExistingStoredKeyFor(fullPath);
             if (key is null) return false;
             return RemoveByRelativePath(key);
         }
