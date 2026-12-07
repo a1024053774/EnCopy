@@ -81,12 +81,16 @@ public sealed class History : IDisposable
                 app TEXT,
                 ttl REAL,
                 shrunk INTEGER NOT NULL DEFAULT 0,
-                ocr_text TEXT
+                ocr_text TEXT,
+                path_key TEXT
             );
             CREATE INDEX IF NOT EXISTS item_hash ON item(hash);
             CREATE VIRTUAL TABLE IF NOT EXISTS item_text USING fts5(text, tokenize='trigram');
             """);
         EnsureColumnExists("item", "ocr_text", "TEXT");
+        EnsureColumnExists("item", "path_key", "TEXT");
+        EnsurePathKeys();
+        Execute("CREATE INDEX IF NOT EXISTS item_path_key ON item(path_key)");
         MigrateLegacyPictureHashesIfNeeded();
     }
 
@@ -387,11 +391,12 @@ public sealed class History : IDisposable
             {
                 upsert.Transaction = tx;
                 upsert.CommandText = """
-                    INSERT INTO item (path, hash, modified, used, app, ttl) VALUES (@path, @hash, @mod, @used, @app, @ttl)
+                    INSERT INTO item (path, hash, modified, used, app, ttl, path_key) VALUES (@path, @hash, @mod, @used, @app, @ttl, @pathKey)
                     ON CONFLICT(path) DO UPDATE SET hash = excluded.hash, modified = excluded.modified, used = excluded.used,
                         app = COALESCE(excluded.app, item.app), ttl = COALESCE(excluded.ttl, item.ttl)
                     """;
                 upsert.Parameters.AddWithValue("@path", storagePath);
+                upsert.Parameters.AddWithValue("@pathKey", StoredPathKey(storagePath));
                 upsert.Parameters.AddWithValue("@hash", hash);
                 upsert.Parameters.AddWithValue("@mod", modified);
                 upsert.Parameters.AddWithValue("@used", used);
@@ -511,11 +516,12 @@ public sealed class History : IDisposable
             {
                 upsert.Transaction = tx;
                 upsert.CommandText = """
-                    INSERT INTO item (path, hash, modified, used, app, ttl) VALUES (@path, @hash, @mod, @used, @app, @ttl)
+                    INSERT INTO item (path, hash, modified, used, app, ttl, path_key) VALUES (@path, @hash, @mod, @used, @app, @ttl, @pathKey)
                     ON CONFLICT(path) DO UPDATE SET modified = excluded.modified, used = excluded.used,
                         app = COALESCE(excluded.app, item.app), ttl = COALESCE(excluded.ttl, item.ttl)
                     """;
                 upsert.Parameters.AddWithValue("@path", storagePath);
+                upsert.Parameters.AddWithValue("@pathKey", StoredPathKey(storagePath));
                 upsert.Parameters.AddWithValue("@hash", hash);
                 upsert.Parameters.AddWithValue("@mod", modified);
                 upsert.Parameters.AddWithValue("@used", used);
@@ -656,11 +662,12 @@ public sealed class History : IDisposable
             {
                 upsert.Transaction = tx;
                 upsert.CommandText = """
-                    INSERT INTO item (path, hash, modified, used, app, ttl) VALUES (@path, @hash, @mod, @used, @app, @ttl)
+                    INSERT INTO item (path, hash, modified, used, app, ttl, path_key) VALUES (@path, @hash, @mod, @used, @app, @ttl, @pathKey)
                     ON CONFLICT(path) DO UPDATE SET hash = excluded.hash, modified = excluded.modified, used = excluded.used,
                         app = COALESCE(excluded.app, item.app), ttl = COALESCE(excluded.ttl, item.ttl)
                     """;
                 upsert.Parameters.AddWithValue("@path", storagePath);
+                upsert.Parameters.AddWithValue("@pathKey", StoredPathKey(storagePath));
                 upsert.Parameters.AddWithValue("@hash", hash);
                 upsert.Parameters.AddWithValue("@mod", modified);
                 upsert.Parameters.AddWithValue("@used", used);
@@ -1002,70 +1009,214 @@ public sealed class History : IDisposable
             }
 
             var conditions = new List<string>();
-            var parameters = new List<string>();
+            var parameters = new List<(string Name, string Value)>();
             if (longWords.Count > 0)
             {
                 var matchQuery = string.Join(" ", longWords.Select(w => $"\"{w.Replace("\"", "\"\"", StringComparison.Ordinal)}\""));
                 conditions.Add("item_text MATCH @p0");
-                parameters.Add(matchQuery);
+                parameters.Add(("@p0", matchQuery));
             }
             foreach (var sw in shortWords)
             {
                 string pName = $"@p{parameters.Count}";
                 conditions.Add($"instr(item_text.text, {pName}) > 0");
-                parameters.Add(sw);
+                parameters.Add((pName, sw));
             }
 
-            var sql = $"""
-                SELECT item.path, item.used, item.app
-                FROM item_text
-                JOIN item ON item.id = item_text.rowid
-                WHERE {string.Join(" AND ", conditions)}
-                ORDER BY item.used DESC, item.id DESC
-                """;
+            var whereSql = string.Join(" AND ", conditions);
+            var onlineKeys = onLinePaths
+                .Select(StoredKeyFor)
+                .Where(key => key is not null)
+                .Select(key => key!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
 
-            var onLineSet = new HashSet<string>(onLinePaths.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
-            var stale = new List<string>();
-
-            using (var cmd = _db.CreateCommand())
+            if (limit == int.MaxValue)
             {
-                cmd.CommandText = sql;
-                for (int i = 0; i < parameters.Count; i++)
+                var onlineKeySet = new HashSet<string>(onlineKeys, StringComparer.OrdinalIgnoreCase);
+                var unlimitedStale = new List<string>();
+                using (var cmd = _db.CreateCommand())
                 {
-                    cmd.Parameters.AddWithValue($"@p{i}", parameters[i]);
-                }
-
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
-                {
-                    var rel = reader.GetString(0);
-                    var usedUnix = reader.GetDouble(1);
-                    var app = reader.IsDBNull(2) ? null : reader.GetString(2);
-                    var abs = AbsolutePath(rel);
-                    var full = Path.GetFullPath(abs);
-                    if (onLineSet.Contains(full))
+                    cmd.CommandText = $"""
+                        SELECT item.path, item.used, item.app
+                        FROM item_text
+                        JOIN item ON item.id = item_text.rowid
+                        WHERE {whereSql}
+                        ORDER BY item.used DESC, item.id DESC
+                        """;
+                    foreach (var (name, value) in parameters)
                     {
-                        found.OnLine.Add(full);
+                        cmd.Parameters.AddWithValue(name, value);
                     }
-                    else if (found.Basket.Count < limit)
+                    using var reader = cmd.ExecuteReader();
+                    while (reader.Read())
                     {
-                        if (ExistsOnDisk(abs))
+                        var rel = reader.GetString(0);
+                        var usedUnix = reader.GetDouble(1);
+                        var app = reader.IsDBNull(2) ? null : reader.GetString(2);
+                        var abs = AbsolutePath(rel);
+                        if (onlineKeySet.Contains(rel))
                         {
-                            found.BasketTotal++;
+                            found.OnLine.Add(Path.GetFullPath(abs));
+                        }
+                        else if (ExistsOnDisk(abs))
+                        {
                             found.Basket.Add(abs);
                             found.Entries.Add(new StoredEntry(abs, rel, usedUnix, app));
                         }
                         else
                         {
-                            stale.Add(rel);
+                            unlimitedStale.Add(rel);
                         }
                     }
-                    else
+                }
+                found.BasketTotal = found.Basket.Count;
+                foreach (var rel in unlimitedStale)
+                {
+                    RemoveByRelativePath(rel);
+                }
+                return found;
+            }
+
+            var onlineCandidates = new Dictionary<long, string>();
+            foreach (var keyChunk in onlineKeys.Chunk(500))
+            {
+                var keyParameterNames = new List<string>();
+                using var lookupCmd = _db.CreateCommand();
+                for (int i = 0; i < keyChunk.Length; i++)
+                {
+                    var name = $"@lookup{i}";
+                    keyParameterNames.Add(name);
+                    lookupCmd.Parameters.AddWithValue(name, StoredPathKey(keyChunk[i]));
+                }
+                lookupCmd.CommandText = $"SELECT id, path FROM item WHERE path_key IN ({string.Join(", ", keyParameterNames)})";
+                using var lookupReader = lookupCmd.ExecuteReader();
+                while (lookupReader.Read())
+                {
+                    var path = lookupReader.GetString(1);
+                    if (keyChunk.Any(key => string.Equals(path, key, StringComparison.OrdinalIgnoreCase)))
                     {
-                        found.BasketTotal++;
+                        onlineCandidates[lookupReader.GetInt64(0)] = path;
                     }
                 }
             }
+
+            long totalMatches = 0;
+            var matches = new List<(long Id, long UsedMillis)>();
+            using (var countCmd = _db.CreateCommand())
+            {
+                countCmd.CommandText = $"""
+                    SELECT COUNT(*), GROUP_CONCAT(printf('%x:%x', item.id, CAST(ROUND(item.used * 1000) AS INTEGER)), char(31))
+                    FROM item_text
+                    JOIN item ON item.id = item_text.rowid
+                    WHERE {whereSql}
+                    """;
+                foreach (var (name, value) in parameters)
+                {
+                    countCmd.Parameters.AddWithValue(name, value);
+                }
+                using var countReader = countCmd.ExecuteReader();
+                if (countReader.Read())
+                {
+                    totalMatches = countReader.GetInt64(0);
+                    if (!countReader.IsDBNull(1))
+                    {
+                        var packed = countReader.GetString(1).AsSpan();
+                        while (packed.Length > 0)
+                        {
+                            var end = packed.IndexOf('\u001f');
+                            var part = end < 0 ? packed : packed[..end];
+                            var colon = part.IndexOf(':');
+                            matches.Add((ParseHex(part[..colon]), ParseHex(part[(colon + 1)..])));
+                            if (end < 0)
+                            {
+                                break;
+                            }
+                            packed = packed[(end + 1)..];
+                        }
+                    }
+                }
+            }
+            if (totalMatches == 0)
+            {
+                return found;
+            }
+
+            matches.Sort((a, b) =>
+            {
+                var byUsed = b.UsedMillis.CompareTo(a.UsedMillis);
+                return byUsed != 0 ? byUsed : b.Id.CompareTo(a.Id);
+            });
+
+            var matchedIds = new HashSet<long>(matches.Select(match => match.Id));
+            var onlineRows = new List<(long Id, string Path)>();
+            foreach (var (id, path) in onlineCandidates)
+            {
+                if (matchedIds.Contains(id))
+                {
+                    onlineRows.Add((id, path));
+                    found.OnLine.Add(Path.GetFullPath(AbsolutePath(path)));
+                }
+            }
+
+            var stale = new List<string>();
+            long staleBeforeFilled = 0;
+            void ProcessRow(string rel, double usedUnix, string? app)
+            {
+                var abs = AbsolutePath(rel);
+                if (ExistsOnDisk(abs))
+                {
+                    found.Basket.Add(abs);
+                    found.Entries.Add(new StoredEntry(abs, rel, usedUnix, app));
+                }
+                else
+                {
+                    staleBeforeFilled++;
+                    stale.Add(rel);
+                }
+            }
+
+            var onlineIds = new HashSet<long>(onlineRows.Select(row => row.Id));
+            var position = 0;
+            while (found.Basket.Count < limit && position < matches.Count)
+            {
+                var batchIds = new List<long>(Math.Min(500, matches.Count - position));
+                for (int i = position; i < matches.Count && batchIds.Count < 500; i++)
+                {
+                    batchIds.Add(matches[i].Id);
+                }
+                var rowsRead = 0;
+                using (var cmd = _db.CreateCommand())
+                {
+                    cmd.CommandText = $"""
+                        SELECT id, path, used, app
+                        FROM item
+                        WHERE id IN ({string.Join(", ", batchIds)})
+                        ORDER BY used DESC, id DESC
+                        """;
+                    using var reader = cmd.ExecuteReader();
+                    while (reader.Read())
+                    {
+                        rowsRead++;
+                        var id = reader.GetInt64(0);
+                        if (!onlineIds.Contains(id))
+                        {
+                            ProcessRow(reader.GetString(1), reader.GetDouble(2), reader.IsDBNull(3) ? null : reader.GetString(3));
+                        }
+                        if (found.Basket.Count >= limit)
+                        {
+                            break;
+                        }
+                    }
+                }
+                position += batchIds.Count;
+                if (rowsRead < batchIds.Count)
+                {
+                    break;
+                }
+            }
+
+            found.BasketTotal = (int)Math.Max(0, totalMatches - onlineRows.Count - staleBeforeFilled);
 
             foreach (var rel in stale)
             {
@@ -1073,6 +1224,23 @@ public sealed class History : IDisposable
             }
 
             return found;
+        }
+
+        static long ParseHex(ReadOnlySpan<char> text)
+        {
+            long value = 0;
+            foreach (var ch in text)
+            {
+                var digit = ch switch
+                {
+                    >= '0' and <= '9' => ch - '0',
+                    >= 'a' and <= 'f' => ch - 'a' + 10,
+                    >= 'A' and <= 'F' => ch - 'A' + 10,
+                    _ => 0
+                };
+                value = (value << 4) | (long)digit;
+            }
+            return value;
         }
     }
 
@@ -1090,6 +1258,40 @@ public sealed class History : IDisposable
 
     public string? StoredKeyFor(string fullPath) =>
         RelativePath(fullPath) ?? (Path.IsPathRooted(fullPath) ? Path.GetFullPath(fullPath) : null);
+
+    private static string StoredPathKey(string storedPath) => storedPath.ToUpperInvariant();
+
+    private void EnsurePathKeys()
+    {
+        var missing = new List<(long Id, string Path)>();
+        using (var cmd = _db.CreateCommand())
+        {
+            cmd.CommandText = "SELECT id, path FROM item WHERE path_key IS NULL";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                missing.Add((reader.GetInt64(0), reader.GetString(1)));
+            }
+        }
+        if (missing.Count == 0)
+        {
+            return;
+        }
+
+        using var tx = _db.BeginTransaction();
+        using var update = _db.CreateCommand();
+        update.Transaction = tx;
+        update.CommandText = "UPDATE item SET path_key = @key WHERE id = @id";
+        var keyParam = update.Parameters.Add("@key", SqliteType.Text);
+        var idParam = update.Parameters.Add("@id", SqliteType.Integer);
+        foreach (var (id, path) in missing)
+        {
+            keyParam.Value = StoredPathKey(path);
+            idParam.Value = id;
+            update.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
 
     public string AbsolutePath(string storedPath)
     {

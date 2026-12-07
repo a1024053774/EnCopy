@@ -343,6 +343,10 @@ public static class Program
 
         line.Query = "menu";
         Check(line.ShownItems.Count == 1 && line.ShownItems[0].FullText.Contains("Menú"), "Diacritic & case folded trigram search matches Menú");
+        var menuPath = line.ShownItems[0].FilePath;
+        var menuFound = history.Search(SearchText.Words("menu"), [menuPath.ToUpperInvariant()], limit: 20);
+        Check(menuFound.OnLine.Contains(Path.GetFullPath(menuPath)) && menuFound.Basket.Count == 0 && menuFound.BasketTotal == 0,
+            "Search excludes on-line path from basket while still reporting it on line");
 
         line.Query = "周会 进度表";
         Check(line.ShownItems.Count == 1, "Combined short + long words match expected note");
@@ -367,6 +371,45 @@ public static class Program
         line.Query = "DeepHistoryNeedle999";
         Check(line.MatchCount == 1 && line.ShownItems.Count == line.MatchCount && line.ShownItems[0].FullText.Contains("DeepHistoryNeedle999"),
             $"Search beyond 500 items must return matched item (MatchCount={line.MatchCount}, ShownItems={line.ShownItems.Count})");
+
+        string[] names = ["t102-online.txt", "t102-first.txt", "t102-stale-before.txt", "t102-second.txt", "t102-stale-after.txt"];
+        var paths = names.Select(n => Path.Combine(notesDir, n)).ToArray();
+        for (int i = 0; i < paths.Length; i++)
+        {
+            File.WriteAllText(paths[i], $"NeedleT102XYZ {i}", new UTF8Encoding(false));
+            history.Record(paths[i], $"NeedleT102XYZ {i}", baseUtc.AddMinutes(20 - i));
+        }
+        File.Delete(paths[2]);
+        File.Delete(paths[4]);
+        var paged = history.Search(SearchText.Words("NeedleT102XYZ"), [paths[0]], limit: 2);
+        Check(paged.OnLine.Contains(Path.GetFullPath(paths[0])), "Paged search reports exact on-line key");
+        Check(paged.Basket.Count == 2 && paged.Basket[0].Equals(paths[1], StringComparison.OrdinalIgnoreCase) && paged.Basket[1].Equals(paths[3], StringComparison.OrdinalIgnoreCase),
+            "Paged search skips stale rows before filling the page in recency order");
+        Check(paged.BasketTotal == 3, $"Paged search preserves legacy total semantics including stale rows after the filled page (got {paged.BasketTotal})");
+        Check(!history.Contains(paths[2]) && history.Contains(paths[4]), "Paged search prunes only stale rows scanned before the page filled");
+        var unlimited = history.Search(SearchText.Words("NeedleT102XYZ"), [paths[0]], limit: int.MaxValue);
+        Check(unlimited.Basket.Count == 2 && unlimited.BasketTotal == 2 && unlimited.OnLine.Count == 1,
+            "Unlimited search scans once and counts only existing basket rows");
+
+        var casePath = Path.Combine(notesDir, "t102-case-dup.txt");
+        var caseVariant = Path.Combine(notesDir, "T102-CASE-DUP.TXT");
+        File.WriteAllText(casePath, "NeedleT102CASE", new UTF8Encoding(false));
+        history.Record(casePath, "NeedleT102CASE", baseUtc.AddMinutes(30));
+        history.Record(caseVariant, "NeedleT102CASE", baseUtc.AddMinutes(29));
+        var caseMatches = history.Search(SearchText.Words("NeedleT102CASE"), [caseVariant], limit: 10);
+        Check(caseMatches.Basket.Count == 0 && caseMatches.BasketTotal == 0 && caseMatches.OnLine.Count == 1,
+            "Search excludes every case-variant row of an on-line path");
+
+        var asciiCasePath = Path.Combine(notesDir, "t102-sample-fold.txt");
+        var longSPath = Path.Combine(notesDir, "t102-ſample-fold.txt");
+        File.WriteAllText(asciiCasePath, "NeedleT102FOLD ascii", new UTF8Encoding(false));
+        File.WriteAllText(longSPath, "NeedleT102FOLD long-s", new UTF8Encoding(false));
+        history.Record(asciiCasePath, "NeedleT102FOLD ascii", baseUtc.AddMinutes(31));
+        history.Record(longSPath, "NeedleT102FOLD long-s", baseUtc.AddMinutes(30));
+        var foldMatches = history.Search(SearchText.Words("NeedleT102FOLD"), [asciiCasePath], limit: 10);
+        Check(foldMatches.OnLine.Count == 1 && foldMatches.Basket.Count == 1 && foldMatches.BasketTotal == 1 &&
+            foldMatches.Basket[0].Equals(longSPath, StringComparison.OrdinalIgnoreCase),
+            "Search does not treat a long-s path as the same ordinal-ignore-case on-line path");
     }
 
     private static void TestKeyboardAndImeRouting()
