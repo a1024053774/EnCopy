@@ -1158,6 +1158,10 @@ struct CheckFailed: Error { let message: String }
         pasteboard.clearContents(); pasteboard.writeObjects([docs as NSURL]); watcher.check()
         try check(files.liveCount == 0, "With files turned off, a copied file does not hang")
         ClipboardWatcher.filesEnabled = true
+        let kept = history.kept()
+        try check(kept.count == 1 && kept[0].path == kept[0].url.standardizedFileURL.path,
+                  "A kept history row carries the same full path string its URL standardizes to")
+        try check(Note.linkDetector != nil, "One shared detector recognizes links")
     }
 
     /// T-030: EnCopy's own pictures fall into the basket instead of the

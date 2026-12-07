@@ -76,3 +76,4 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 | [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | 4a3562d |
 | [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | 4a3562d |
 | [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | afd2d63 |
+- Mac 性能优化：[T-111 历史行不再逐行拼 URL 和查文字](tickets/T-111-path-cost.md)。
