@@ -383,9 +383,30 @@ public static class Retention
         {
             history.Remove(m);
         }
-        foreach (var imgPath in plan.ShrunkPaths)
+        var shrinkGroups = plan.ShrunkPaths
+            .GroupBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.ToArray())
+            .ToArray();
+        if (shrinkGroups.Length == 1)
         {
-            ShrinkImageInPlace(imgPath, history);
+            foreach (var imgPath in shrinkGroups[0])
+            {
+                ShrinkImageInPlace(imgPath, history);
+            }
+        }
+        else if (shrinkGroups.Length > 1)
+        {
+            var options = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = Math.Max(1, Math.Min(4, Environment.ProcessorCount - 1))
+            };
+            Parallel.ForEach(shrinkGroups, options, group =>
+            {
+                foreach (var imgPath in group)
+                {
+                    ShrinkImageInPlace(imgPath, history);
+                }
+            });
         }
         if (plan.ExpiredPaths.Count > 0)
         {

@@ -2763,6 +2763,12 @@ public static class Program
             WritePatternPng(bigImgPath, 1400, 980);
             long origByteLen = new FileInfo(bigImgPath).Length;
             history.RecordImage(bigImgPath, ocrWords: "报销凭证号 INV998877", pngBytesForHash: File.ReadAllBytes(bigImgPath), usedAt: DateTime.UtcNow.AddDays(-5), appName: @"C:\Windows\System32\mspaint.exe");
+            var parallelImgA = Path.Combine(DataFolder.ScreenshotsFolder, "ParallelOriginalA.png");
+            var parallelImgB = Path.Combine(DataFolder.ScreenshotsFolder, "ParallelOriginalB.png");
+            WritePatternPng(parallelImgA, 900, 700);
+            WritePatternPng(parallelImgB, 920, 720);
+            history.RecordImage(parallelImgA, ocrWords: "parallel retention A", pngBytesForHash: File.ReadAllBytes(parallelImgA), usedAt: DateTime.UtcNow.AddDays(-5), appName: @"C:\Windows\System32\mspaint.exe");
+            history.RecordImage(parallelImgB, ocrWords: "parallel retention B", pngBytesForHash: File.ReadAllBytes(parallelImgB), usedAt: DateTime.UtcNow.AddDays(-5), appName: @"C:\Windows\System32\mspaint.exe");
 
             var oldNotePath = Path.Combine(DataFolder.NotesFolder, "OldYearNote.txt");
             File.WriteAllText(oldNotePath, "Note from two years ago", new UTF8Encoding(false));
@@ -2772,6 +2778,8 @@ public static class Program
             Check(retPlan.ShrunkPaths.Any(p => string.Equals(p, bigImgPath, StringComparison.OrdinalIgnoreCase)),
                 "Retention shrinks private image when total unshrunk originals exceed OriginalsCapBytes");
             Check(history.IsShrunk(bigImgPath), "Shrunk image marked shrunk=1 in History");
+            Check(retPlan.ShrunkPaths.Count >= 2 && retPlan.ShrunkPaths.All(history.IsShrunk),
+                "Retention parallel shrink batch processes at least two independent images and marks each shrunk row");
 
             using (var shrunkStream = File.OpenRead(bigImgPath))
             {
