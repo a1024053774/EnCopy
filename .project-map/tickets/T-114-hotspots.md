@@ -2,7 +2,7 @@
 id: T-114
 title: 三项热点先测量，超过门槛才改
 type: build
-status: open
+status: closed
 blocked_by: [T-113]
 claimed_by: devin
 supersedes:
@@ -20,4 +20,12 @@ supersedes:
 
 ## Resolution
 
-待收尾。
+完成。`scripts/perf.sh hotspots`（合成数据、隔离 home）结果在 `evidence/T-114/hotspots.txt`：
+
+| 测量 | 结果 | 处理 |
+| --- | ---: | --- |
+| 8K PNG（648,734 bytes）两遍 SHA-256 | 中位 0.4 ms | 低于 50 ms，不改 |
+| 10,000 行一次清 500 行 | 1033.6 ms | 超过 50 ms，开 T-115 修 |
+| 503,768,160 bytes 图片后台缩图 | wall 4889.3 ms，CPU 3946.3 ms | 主要是必然解码/编码；并行只降 wall 不降总 CPU，流式写只降内存不降总时间，未证明总时间可减半，不改 |
+
+`scripts/check.sh` 560 项通过（`evidence/T-114/check-green.log`）。未做真机走查。
