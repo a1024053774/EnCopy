@@ -2,7 +2,7 @@
 id: T-104
 title: 避免私有图片入库重复解码哈希
 type: build
-status: done
+status: closed
 blocked_by: [T-093]
 claimed_by: devin
 supersedes:

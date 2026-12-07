@@ -2,7 +2,7 @@
 id: T-103
 title: 并行缩图降低保留策略执行耗时
 type: build
-status: done
+status: closed
 blocked_by: [T-093]
 claimed_by: devin
 supersedes:

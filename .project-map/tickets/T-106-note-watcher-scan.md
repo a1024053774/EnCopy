@@ -2,7 +2,7 @@
 id: T-106
 title: 降低笔记监听全量历史扫描
 type: build
-status: done
+status: closed
 blocked_by: [T-093]
 claimed_by: devin
 supersedes:

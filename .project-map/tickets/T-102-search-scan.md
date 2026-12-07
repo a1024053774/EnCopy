@@ -2,7 +2,7 @@
 id: T-102
 title: 降低大历史搜索逐行路径计算成本
 type: build
-status: done
+status: closed
 blocked_by: [T-093]
 claimed_by: devin
 supersedes: []
