@@ -14,9 +14,9 @@ supersedes:
 
 ## Acceptance
 
-- [ ] 10,000 件合成历史：search `a` 和 countBasket 都比 T-108 基线降至少 80%，cleanup preview 降至少 50%。
-- [ ] 同样数据改前改后的 `OUT` 逐行相同。
-- [ ] 现有检查不改不删，`scripts/check.sh` 通过。
+- [x] 10,000 件合成历史：search `a` 和 countBasket 都比 T-108 基线降至少 80%，cleanup preview 降至少 50%。
+- [x] 同样数据改前改后的 `OUT` 逐行相同。
+- [x] 现有检查不改不删，`scripts/check.sh` 通过。
 
 ## Resolution
 

@@ -14,10 +14,10 @@ T-111 之后重新采样。`NSDataDetector` 不再每个候选新建；篮子列
 
 ## Acceptance
 
-- [ ] 10,000 件合成历史：open basket list 和 type in basket 都比 T-108 基线降至少 60%；达不到就标 INCOMPLETE。
-- [ ] 同样数据改前改后的 `OUT` 逐行相同。
-- [ ] 缓存在新复制、清理/放回和识图结果到达后作废，有检查。
-- [ ] `scripts/check.sh` 通过。
+- [x] 10,000 件合成历史：open basket list 和 type in basket 都比 T-108 基线降至少 60%；达不到就标 INCOMPLETE。
+- [x] 同样数据改前改后的 `OUT` 逐行相同。
+- [x] 缓存在新复制、清理/放回和识图结果到达后作废，有检查。
+- [x] `scripts/check.sh` 通过。
 
 ## Resolution
 

@@ -17,9 +17,6 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 - 最新发布 0.4.6（[发布页](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.6)，2026-12-01）：连着很快复制两次都记下（[T-020](tickets/T-020-fast-copies.md)），更新后的「新东西」小窗告诉 Mac 用户 Windows 版上线，带「下载 Windows 版」按钮。Windows 版第一版是预发布 [v0.4.5-windows](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows)（2026-12-01，自带 .NET，功能对齐 Mac 0.4.5）。0.4.5（2026-11-29）带来绳子左右滑看篮子、篮子列表搜绳上、绳子打开时的快捷键、再打开一次弹设置。0.4.4（2026-11-26）带来圣诞季主题和「新东西」小窗。0.4.2 是第一个带应用内更新的版本（[T-053](tickets/T-053-in-app-update.md)）。
 - Windows 版边界：全部源码与脚本放在 `windows/`（脚本在 `windows/scripts/`），Mac 版 `Sources/`、`Package.swift`、`scripts/` 和 `docs/index.html` 一律不动；Windows 包 `EnCopy-windows-x64.zip` 绝不单独占 GitHub `releases/latest`，以免破坏 Mac 版对 `EnCopy.dmg` 的自动更新。
 - 上游每个文件怎么处理、在哪一步动：[改造清单](specs/tendedero-fork-map.md)（2026-11-22 记录）。
-- Mac 性能优化：[T-107 识图卡住后，后面的图都不再识别](tickets/T-107-ocr-process.md)。
-- Mac 性能优化：[T-108 性能测量程序进仓库](tickets/T-108-perf-harness.md)。
-- Mac 性能优化：[T-109 绳子收着时圣诞灯不再渲染](tickets/T-109-hidden-lights.md)。
 
 ## Decisions so far
 
@@ -77,15 +74,3 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 | [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | 4a3562d |
 | [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | 4a3562d |
 | [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | afd2d63 |
-- Mac 性能优化：[T-110 收起时静止指针不唤醒鼠标计时器](tickets/T-110-mouse-tick.md)。
-- Mac 性能优化：[T-111 历史行不再逐行拼 URL 和查文字](tickets/T-111-path-cost.md)。
-- Mac 性能优化：[T-112 篮子列表不再每次重算同样的行](tickets/T-112-basket-cache.md)。
-- Mac 性能优化：[T-113 大 TIFF 复制不再因为字节上限被丢掉](tickets/T-113-large-tiff.md)。
-
-- Mac 性能优化：[T-114 三项热点先测量，超过门槛才改](tickets/T-114-hotspots.md)。
-- Mac 性能优化：[T-115 清理 500 行不再逐行查文字和逐行开事务](tickets/T-115-batch-clear.md)。
-- Mac 性能优化：[T-116 Finder 里的图不等识图，先按名字搜得到](tickets/T-116-finder-name-index.md)。
-- Mac 性能优化：[T-117 每次启动后的第一张识图给足冷启动时间](tickets/T-117-first-ocr-timeout.md)。
-- Mac 性能优化：[T-118 审查发现的识图、刷新和隐藏计时问题逐项核对](tickets/T-118-review-fixes.md)。
-- Mac 性能优化：[T-119 压力与长时间运行测量](tickets/T-119-stress-long-runs.md)。
-- Mac 性能优化：[T-120 0.4.7 发版准备但不发布](tickets/T-120-release-prep.md)。

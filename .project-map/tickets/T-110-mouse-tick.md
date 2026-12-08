@@ -14,9 +14,9 @@ supersedes:
 
 ## Acceptance
 
-- [ ] helper 检查覆盖静止可睡、第一次/移动/等待 reveal/有缺口不可睡；该检查在改前失败。
-- [ ] `scripts/perf.sh tick every` 的 CPU 比 T-108 同机基线至少减半，revealed 路径代码不变。
-- [ ] `scripts/check.sh` 通过。
+- [x] helper 检查覆盖静止可睡、第一次/移动/等待 reveal/有缺口不可睡；该检查在改前失败。
+- [x] `scripts/perf.sh tick every` 的 CPU 比 T-108 同机基线至少减半，revealed 路径代码不变。
+- [x] `scripts/check.sh` 通过。
 
 ## Resolution
 

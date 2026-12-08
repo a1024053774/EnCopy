@@ -14,9 +14,9 @@ supersedes:
 
 ## Acceptance
 
-- [ ] 三项测量数字和命令写入证据/PR。
-- [ ] 超过门槛的项目有后续工单；未超过的项目明确不改。
-- [ ] `scripts/check.sh` 通过。
+- [x] 三项测量数字和命令写入证据/PR。
+- [x] 超过门槛的项目有后续工单；未超过的项目明确不改。
+- [x] `scripts/check.sh` 通过。
 
 ## Resolution
 

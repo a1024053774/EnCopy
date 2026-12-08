@@ -2,7 +2,7 @@
 id: T-120
 title: 0.4.7 发版准备但不发布
 type: build
-status: done
+status: closed
 blocked_by: [T-119]
 claimed_by: devin
 supersedes:

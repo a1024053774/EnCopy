@@ -14,9 +14,9 @@ supersedes:
 
 ## Acceptance
 
-- [ ]  helper 检查：放下且未开 Reduce Motion 才动画；收着或 Reduce Motion 都不动画；该检查在改前失败。
-- [ ] 七个主题都用 `scripts/perf.sh idle-all` 量，圣诞收起后的 CPU 比基线明显下降，其它主题不回升。
-- [ ] `scripts/check.sh` 通过。
+- [x] helper 检查：放下且未开 Reduce Motion 才动画；收着或 Reduce Motion 都不动画；该检查在改前失败。
+- [x] 七个主题都用 `scripts/perf.sh idle-all` 量，圣诞收起后的 CPU 比基线明显下降，其它主题不回升。
+- [x] `scripts/check.sh` 通过。
 
 ## Resolution
 

@@ -2,7 +2,7 @@
 id: T-119
 title: 压力与长时间运行测量
 type: build
-status: done
+status: closed
 blocked_by: [T-118]
 claimed_by: devin
 supersedes:

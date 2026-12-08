@@ -2,7 +2,7 @@
 id: T-118
 title: 审查发现的识图、刷新和隐藏计时问题逐项核对
 type: build
-status: done
+status: closed
 blocked_by: [T-117]
 claimed_by: devin
 supersedes:
