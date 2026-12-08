@@ -14,7 +14,7 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 - 改 bug 和测试用 `evidence-first-testing`；加兜底、兼容分支的改动在收尾时过一遍 `design-integrity-review`。
 - 词汇以 [CONTEXT.md](../CONTEXT.md) 为准。
 - Git 流程和清缓存的约定在 [AGENTS.md](../AGENTS.md)。
-- 最新发布 0.4.6（[发布页](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.6)，2026-12-01）：连着很快复制两次都记下（[T-020](tickets/T-020-fast-copies.md)），更新后的「新东西」小窗告诉 Mac 用户 Windows 版上线，带「下载 Windows 版」按钮。Windows 版第一版是预发布 [v0.4.5-windows](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows)（2026-12-01，自带 .NET，功能对齐 Mac 0.4.5）。0.4.5（2026-11-29）带来绳子左右滑看篮子、篮子列表搜绳上、绳子打开时的快捷键、再打开一次弹设置。0.4.4（2026-11-26）带来圣诞季主题和「新东西」小窗。0.4.2 是第一个带应用内更新的版本（[T-053](tickets/T-053-in-app-update.md)）。
+- 最新发布 0.4.7（[发布页](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.7)，2026-12-07）：识图迁入独立子进程并配冷/热超时，卡住不再挡住后面的图，旧图后台串行补识别且让位给新截图，访达图/视频先按名字索引；长历史下放下绳子、搜索、打开篮子和批量清理全面提速；收起时圣诞灯停绘并跳过静止鼠标轮询；支持像素上限内的大 TIFF（[T-107](tickets/T-107-ocr-process.md)–[T-120](tickets/T-120-release-prep.md)）。0.4.6（2026-12-01）修复半秒内连续两次复制（[T-020](tickets/T-020-fast-copies.md)）并在「新东西」小窗公告 Windows 版预发布 [v0.4.5-windows](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows)（自带 .NET，功能对齐 Mac 0.4.5）。0.4.5（2026-11-29）带来绳子左右滑看篮子、篮子列表搜绳上、绳子打开时的快捷键、再打开一次弹设置。0.4.4（2026-11-26）带来圣诞季主题和「新东西」小窗。0.4.2 是第一个带应用内更新的版本（[T-053](tickets/T-053-in-app-update.md)）。
 - Windows 版边界：全部源码与脚本放在 `windows/`（脚本在 `windows/scripts/`），Mac 版 `Sources/`、`Package.swift`、`scripts/` 和 `docs/index.html` 一律不动；Windows 包 `EnCopy-windows-x64.zip` 绝不单独占 GitHub `releases/latest`，以免破坏 Mac 版对 `EnCopy.dmg` 的自动更新。
 - 上游每个文件怎么处理、在哪一步动：[改造清单](specs/tendedero-fork-map.md)（2026-11-22 记录）。
 
@@ -54,7 +54,6 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 ## Not yet specified
 
 - 真机：两次走查见各工单。没确认的：⏎ 飞向指针、菜单栏小夹子晃一下（截帧没抓到）、拖出、真的清掉一批再放回。
-- 产品页 `docs/index.html` 跟发布走，现在写的是 0.4.5。
 - Windows 版怎么发、什么时候发（跟 Mac 放进同一个 Release，还是先发预发布）还没定；Windows 至今没有发过包，应用内更新也还没对着真的 Release 走过。
 
 ## Out of scope
@@ -69,8 +68,8 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 
 | Doc | Covers | Verified |
 | --- | --- | --- |
-| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | 3d1f49d |
-| [README.md](../README.md) | `scripts/**`, `Package.swift` | 4a3562d |
-| [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | 4a3562d |
-| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | 4a3562d |
-| [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | afd2d63 |
+| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | 558fb03 |
+| [README.md](../README.md) | `scripts/**`, `Package.swift` | 558fb03 |
+| [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | 558fb03 |
+| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | 558fb03 |
+| [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | 558fb03 |
