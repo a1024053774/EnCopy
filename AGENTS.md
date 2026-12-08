@@ -19,6 +19,7 @@ python "$env:USERPROFILE\.gemini\config\skills\project-map\scripts\project_map.p
 | 做什么 | 命令 |
 | --- | --- |
 | 本地检查，每次改完都跑 | `scripts/check.sh` |
+| 性能测量（合成数据，隔离 home 和私有剪贴板） | `scripts/perf.sh db 10000`、`scripts/perf.sh idle-all`、`scripts/perf.sh tick every` |
 | 构建开发版，产物是 `build/EnCopy Dev.app` | `scripts/build-app.sh` |
 | 构建日常版并装到 `/Applications/EnCopy.app` | `scripts/install.sh` |
 | 退出开发版，删掉它的设置和数据文件夹 | `scripts/clean-dev.sh` |

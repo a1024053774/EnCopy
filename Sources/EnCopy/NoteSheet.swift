@@ -8,8 +8,14 @@ enum NoteFolder {
     /// Fixed, so it stays put even if screenshots ever go somewhere else.
     static let url = DataFolder.url.appendingPathComponent("Notes", isDirectory: true)
 
+    static let root = url.standardizedFileURL.path + "/"
     static func contains(_ url: URL) -> Bool {
-        url.deletingLastPathComponent().standardizedFileURL.path == Self.url.standardizedFileURL.path
+        let p = url.path
+        if p.hasPrefix(root), !p.contains("/../"), !p.contains("/./"), !p.contains("//") {
+            let rest = p.dropFirst(root.count)
+            if !rest.isEmpty, rest != ".", rest != ".." { return !rest.contains("/") }
+        }
+        return url.standardizedFileURL.deletingLastPathComponent().path == Self.url.standardizedFileURL.path
     }
 
     /// Whether a file from elsewhere, such as Finder, can hang as a note.
@@ -163,9 +169,10 @@ struct Note {
     private static let titleLimit = 60
 
     /// The whole copy is one web address, and nothing else.
+    static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
     static func webAddress(_ text: String) -> URL? {
         guard !text.contains(where: \.isWhitespace),
-              let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue),
+              let detector = linkDetector,
               let match = detector.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)),
               match.range.length == (text as NSString).length,
               let url = match.url, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }

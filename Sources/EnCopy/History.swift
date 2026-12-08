@@ -68,6 +68,18 @@ final class History {
         if !columns.contains("shrunk") {
             attempt("add shrunk column") { try run("ALTER TABLE item ADD COLUMN shrunk INTEGER NOT NULL DEFAULT 0", bind: { _ in }) }
         }
+        // The file modification time when a picture was last read. NULL means
+        // it still waits for recognition; rows that already have words count as read.
+        if !columns.contains("ocr_modified") {
+            attempt("add OCR column") { try run("ALTER TABLE item ADD COLUMN ocr_modified REAL", bind: { _ in }) }
+            attempt("mark rows with words as read") {
+                try run("""
+                    UPDATE item SET ocr_modified = modified
+                    WHERE ocr_modified IS NULL AND EXISTS (
+                        SELECT 1 FROM item_text WHERE item_text.rowid = item.id AND item_text.text != '')
+                    """, bind: { _ in })
+            }
+        }
     }
 
     deinit { sqlite3_close(db) }
@@ -246,6 +258,7 @@ final class History {
 
     /// One kept item, as the retention rules see it.
     struct Kept {
+        let path: String
         let url: URL
         let used: Date
         let shrunk: Bool
@@ -260,10 +273,31 @@ final class History {
         while sqlite3_step(stmt) == SQLITE_ROW {
             guard let path = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }) else { continue }
             let app = sqlite3_column_text(stmt, 3).map { String(cString: $0) }
-            out.append(Kept(url: absoluteURL(path), used: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1)),
+            out.append(Kept(path: Self.root + path, url: absoluteURL(path), used: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1)),
                             shrunk: sqlite3_column_int(stmt, 2) != 0, app: app))
         }
         return out
+    }
+
+    /// How many kept items are off the line: one count in SQLite, without
+    /// reading the rows or their words.
+    func countKept(excluding onLine: Set<String>) -> Int {
+        guard let total = try? scalar("SELECT COUNT(*) FROM item WHERE ttl IS NULL") else { return 0 }
+        let keptPaths = onLine.compactMap { path -> String? in
+            path.hasPrefix(Self.root) ? String(path.dropFirst(Self.root.count)) : nil
+        }
+        guard !keptPaths.isEmpty else { return Int(total) }
+        var onLineKept = 0
+        if let stmt = try? prepare("SELECT 1 FROM item WHERE path = ? AND ttl IS NULL") {
+            defer { sqlite3_finalize(stmt) }
+            for path in keptPaths {
+                sqlite3_reset(stmt)
+                sqlite3_clear_bindings(stmt)
+                bind(stmt, 1, path)
+                if sqlite3_step(stmt) == SQLITE_ROW { onLineKept += 1 }
+            }
+        }
+        return max(0, Int(total) - onLineKept)
     }
 
     /// The words kept for every item kept for good, by absolute path: how the
@@ -277,7 +311,7 @@ final class History {
         var out: [String: String] = [:]
         while sqlite3_step(stmt) == SQLITE_ROW {
             guard let path = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }) else { continue }
-            out[absoluteURL(path).standardizedFileURL.path] = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? ""
+            out[Self.root + path] = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? ""
         }
         return out
     }
@@ -324,22 +358,25 @@ final class History {
     /// from it once they are ready. Nil text keeps whatever words it has.
     /// `contents` is a copied picture's bytes, kept as its hash so the same
     /// picture copied again finds this row (review 2, on #11).
-    func recordImage(_ url: URL, text: String?, contents: Data? = nil) {
+    func recordImage(_ url: URL, text: String?, contents: Data? = nil, recognized: Bool? = nil) {
         guard !isText(url), let path = relativePath(url), FileManager.default.fileExists(atPath: url.path),
               let modified = Note.modificationDate(url)?.timeIntervalSince1970 else { return }
+        let read = recognized ?? (text != nil)
         let hash = contents.map(Self.pictureHash) ?? Data(SHA256.hash(data: Data(("image:" + path).utf8)))
         let used = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate)?
             .timeIntervalSince1970 ?? Date().timeIntervalSince1970
         attempt("record image") {
             try transaction {
                 try run("""
-                    INSERT INTO item (path, hash, modified, used) VALUES (?, ?, ?, ?)
-                    ON CONFLICT(path) DO UPDATE SET modified = excluded.modified
+                    INSERT INTO item (path, hash, modified, used, ocr_modified) VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(path) DO UPDATE SET modified = excluded.modified,
+                        ocr_modified = COALESCE(excluded.ocr_modified, item.ocr_modified)
                     """, bind: { stmt in
                         bind(stmt, 1, path)
                         bind(stmt, 2, hash)
                         bind(stmt, 3, modified)
                         bind(stmt, 4, used)
+                        if read { bind(stmt, 5, modified) } else { sqlite3_bind_null(stmt, 5) }
                     })
                 let id = try scalar("SELECT id FROM item WHERE path = ?", bind: { bind($0, 1, path) })
                 guard id != 0 else { throw Failure(message: "the picture's row is missing after the upsert") }
@@ -418,6 +455,21 @@ final class History {
         remove(path: path)
     }
 
+    /// Many rows taken down together: the same deletes, inside one transaction.
+    func remove(_ urls: [URL]) {
+        let paths = urls.compactMap { relativePath($0) }
+        guard !paths.isEmpty else { return }
+        attempt("remove batch") {
+            try transaction {
+                for path in paths {
+                    try run("DELETE FROM item_text WHERE rowid IN (SELECT id FROM item WHERE path = ?)",
+                            bind: { bind($0, 1, path) })
+                    try run("DELETE FROM item WHERE path = ?", bind: { bind($0, 1, path) })
+                }
+            }
+        }
+    }
+
     private func remove(path: String) {
         attempt("remove") {
             try transaction {
@@ -426,6 +478,26 @@ final class History {
                 try run("DELETE FROM item WHERE path = ?", bind: { bind($0, 1, path) })
             }
         }
+    }
+
+    /// When this picture was last read to the end, or nil if it never was.
+    func imageReadModified(_ url: URL) -> TimeInterval? {
+        guard let path = relativePath(url), let stmt = try? prepare("SELECT ocr_modified FROM item WHERE path = ?") else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        bind(stmt, 1, path)
+        guard sqlite3_step(stmt) == SQLITE_ROW, sqlite3_column_type(stmt, 0) != SQLITE_NULL else { return nil }
+        return sqlite3_column_double(stmt, 0)
+    }
+
+    /// Pictures in the history still waiting for recognition, newest first.
+    /// Missing files are left to the same cleanup paths as before.
+    func unreadImages() -> [URL] {
+        let paths = (try? strings("""
+            SELECT path FROM item
+            WHERE ocr_modified IS NULL AND path NOT LIKE 'Notes/%' AND path NOT LIKE 'Files/%'
+            ORDER BY used DESC, id DESC
+            """, bind: { _ in })) ?? []
+        return paths.map(absoluteURL).filter { !isText($0) && !isFileList($0) && !isFile($0) && !isRecording($0) }
     }
 
     /// The words already folded. Words of three characters or more go to the
@@ -470,18 +542,18 @@ final class History {
             while step == SQLITE_ROW {
                 if let cString = sqlite3_column_text(stmt, 0) {
                     let path = String(cString: cString)
-                    let url = absoluteURL(path)
-                    if let passed = onLineByPath[url.standardizedFileURL.path] {
+                    let full = Self.root + path
+                    if let passed = onLineByPath[full] {
                         found.onLine.insert(passed)
                     } else if let accept,
-                              !accept(url, sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? "") {
+                              !accept(absoluteURL(path), sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? "") {
                         // Not of the kind asked for: neither shown nor counted.
                     } else if found.basket.count < limit {
                         // Only a row about to be appended is checked: its
                         // file may be gone. The rest are counted as they are.
-                        if FileManager.default.fileExists(atPath: url.path) {
+                        if access(full, F_OK) == 0 {
                             found.basketTotal += 1
-                            found.basket.append(url)
+                            found.basket.append(absoluteURL(path))
                         } else {
                             stale.append(path)
                         }
@@ -518,7 +590,8 @@ final class History {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// `Notes/Text ….txt`, relative to the data folder.
+    static let root = DataFolder.url.standardizedFileURL.path + "/"
+
     private func relativePath(_ url: URL) -> String? {
         let base = DataFolder.url.standardizedFileURL.path
         let path = url.standardizedFileURL.path
@@ -527,7 +600,7 @@ final class History {
     }
 
     private func absoluteURL(_ path: String) -> URL {
-        path.split(separator: "/").reduce(DataFolder.url) { $0.appendingPathComponent(String($1)) }
+        URL(fileURLWithPath: Self.root + path, isDirectory: false)
     }
 
     private func row(path: String) -> Row? {
@@ -544,9 +617,15 @@ final class History {
 
     // MARK: SQLite
 
+    /// Bumped by every successful write, so cached views of the history know
+    /// when their rows and words are stale.
+    private(set) var revision = 0
+
     private func attempt(_ what: String, _ work: () throws -> Void) {
-        do { try work() }
-        catch { log.error("History \(what, privacy: .public) failed: \(error.localizedDescription, privacy: .public)") }
+        do {
+            try work()
+            revision += 1
+        } catch { log.error("History \(what, privacy: .public) failed: \(error.localizedDescription, privacy: .public)") }
     }
 
     private func transaction(_ body: () throws -> Void) throws {

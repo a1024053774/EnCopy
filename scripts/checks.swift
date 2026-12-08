@@ -13,6 +13,25 @@ enum Inbox { static var folder: URL! }
 
 struct CheckFailed: Error { let message: String }
 
+
+/// A test gate that, once open, lets every recognition worker through. A
+/// semaphore cannot do that: a second restored picture would consume the one
+/// signal meant for the picture under test.
+final class OpenGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var open = false
+    func wait() {
+        while true {
+            lock.lock(); let done = open; lock.unlock()
+            if done { return }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+    }
+    func release() {
+        lock.lock(); open = true; lock.unlock()
+    }
+}
+
 @MainActor final class Checks {
     let root: URL
     let pasteboard = NSPasteboard.withUniqueName()
@@ -73,12 +92,12 @@ struct CheckFailed: Error { let message: String }
         return url
     }
 
-    func line() -> Line {
+    func line(search: SearchIndex? = nil) -> Line {
         UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
         UserDefaults.standard.set(true, forKey: "soundOff")
         let desktop = root.appendingPathComponent("desktop", isDirectory: true)
         try! FileManager.default.createDirectory(at: desktop, withIntermediateDirectories: true)
-        let line = Line(pasteboard: pasteboard, desktop: desktop)
+        let line = Line(pasteboard: pasteboard, desktop: desktop, search: search)
         line.maxItems = 100
         line.visibleCount = 8
         line.revealed = true
@@ -404,6 +423,14 @@ struct CheckFailed: Error { let message: String }
         try checkVerificationCodes()
         try checkFiles()
         try checkImagesInBasket()
+        try checkOCRProcess()
+        try checkFirstOCRTimeout()
+        try checkOCRSearchRefresh()
+        try checkPutBackImageReadState()
+        try checkLargeTIFF()
+        try checkHiddenMouseSkip()
+        try checkBasketCache()
+        try checkBatchRemove()
         try checkRetention()
         try checkCleanup()
         try checkBasketList()
@@ -461,6 +488,23 @@ struct CheckFailed: Error { let message: String }
         try checkWhatsNew()
         try checkFastCopies()
         try checkWhatsNewWindows()
+        try checkWhatsNew047()
+    }
+
+    /// 0.4.7 tells returning users about the OCR, speed, power and TIFF fixes
+    /// once on launch after updating from an earlier version.
+    func checkWhatsNew047() throws {
+        let name = "local.encopy.checks.whatsnew-047"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        defer { d.removePersistentDomain(forName: name) }
+        d.set("0.4.6", forKey: WhatsNew.seenKey)
+        let news = WhatsNew.onLaunch(current: "0.4.7", defaults: d)
+        try check(news?.theme == nil && news?.link == nil && news?.points.count == 4
+                  && news?.points.allSatisfy({ !$0.isEmpty }) == true,
+                  "Updating to 0.4.7 shows its four highlights once")
+        try check(WhatsNew.onLaunch(current: "0.4.7", defaults: d) == nil,
+                  "0.4.7 news is shown once")
     }
 
     /// 0.4.6 tells Mac users about EnCopy for Windows once, after the update,
@@ -1148,6 +1192,9 @@ struct CheckFailed: Error { let message: String }
         try check(samePaths(copiedURLs, [pdf]) && pasteboard.data(forType: .png) == nil, "Copying it back gives the file, with no picture")
         watcher.check()
         try check(files.items.count == 1, "Copying it from the line does not hang it a second time")
+        let kept = history.kept()
+        try check(kept.count == 1 && kept[0].path == kept[0].url.standardizedFileURL.path,
+                  "A kept history row carries the same full path string its URL standardizes to")
         files.kindFilter = .file
         try check(files.shown.map(\.url) == [list], "Tab's file filter shows it")
         files.kindFilter = nil
@@ -1157,6 +1204,7 @@ struct CheckFailed: Error { let message: String }
         pasteboard.clearContents(); pasteboard.writeObjects([docs as NSURL]); watcher.check()
         try check(files.liveCount == 0, "With files turned off, a copied file does not hang")
         ClipboardWatcher.filesEnabled = true
+        try check(Note.linkDetector != nil, "One shared detector recognizes links")
     }
 
     /// T-030: EnCopy's own pictures fall into the basket instead of the
@@ -1202,6 +1250,425 @@ struct CheckFailed: Error { let message: String }
         _ = other.hang(try png("Outside 2.png"), quietly: true)
         pump(0.7); other.closeGaps()
         try check(FileManager.default.fileExists(atPath: outside.path) && other.history.count == 0, "A picture from elsewhere only leaves the line, as before")
+    }
+
+    /// T-110: an unmoved pointer lets most hidden mouse ticks sleep, but a
+    /// pending reveal or an open falling gap keeps them awake.
+    func checkHiddenMouseSkip() throws {
+        let state = HiddenMouseState(mouse: NSPoint(x: 10, y: 10), configuration: 1, liveCount: 1)
+        try check(shouldSkipHiddenTick(state: state, last: state, hotZoneSince: nil, hasOpenGaps: false),
+                  "An unmoved pointer with no pending reveal lets a hidden mouse tick sleep")
+        try check(!shouldSkipHiddenTick(state: state, last: nil, hotZoneSince: nil, hasOpenGaps: false),
+                  "The first hidden mouse tick still looks around")
+        try check(!shouldSkipHiddenTick(state: state, last: state, hotZoneSince: Date(), hasOpenGaps: false),
+                  "A pending menu-bar reveal keeps hidden mouse ticks awake")
+        try check(!shouldSkipHiddenTick(state: state, last: state, hotZoneSince: nil, hasOpenGaps: true),
+                  "An open falling gap keeps hidden mouse ticks awake")
+        let moved = HiddenMouseState(mouse: NSPoint(x: 11, y: 10), configuration: 1, liveCount: 1)
+        try check(!shouldSkipHiddenTick(state: moved, last: state, hotZoneSince: nil, hasOpenGaps: false),
+                  "A moved pointer is looked at again")
+        let changed = HiddenMouseState(mouse: state.mouse, configuration: 2, liveCount: state.liveCount)
+        try check(!shouldSkipHiddenTick(state: changed, last: state, hotZoneSince: nil, hasOpenGaps: false),
+                  "A screen, Space or mouse-setting change is looked at again")
+        let fullScreen = FullScreen.showLineOver
+        let version = MouseConfiguration.version
+        FullScreen.showLineOver = !fullScreen
+        defer { FullScreen.showLineOver = fullScreen }
+        try check(MouseConfiguration.version != version,
+                  "Changing full-screen behavior wakes hidden mouse ticks")
+    }
+
+    /// T-115: a cleanup batch forgets its rows in one history operation.
+    func checkBatchRemove() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        let history = History(file: root.appendingPathComponent("batch-remove.sqlite"))
+        let a = NoteFolder.url.appendingPathComponent("batch a.txt")
+        let b = NoteFolder.url.appendingPathComponent("batch b.txt")
+        try FileManager.default.createDirectory(at: NoteFolder.url, withIntermediateDirectories: true)
+        try Data("alpha".utf8).write(to: a)
+        try Data("beta".utf8).write(to: b)
+        history.record(a, text: "alpha")
+        history.record(b, text: "beta")
+        let before = history.count
+        history.remove([a, b])
+        try check(before == 2 && history.count == 0, "A batch remove forgets every row")
+    }
+
+    /// T-112: counting the basket does not build the basket list cache;
+    /// opening the basket caches unchanged rows and every history write makes
+    /// that reuse stale.
+    func checkBasketCache() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        let history = History(file: root.appendingPathComponent("cache.sqlite"))
+        let cached = Line(pasteboard: pasteboard, desktop: root, history: history)
+        let note = NoteFolder.url.appendingPathComponent("cache note.txt")
+        try Data("hello cache".utf8).write(to: note)
+        history.record(note, text: "hello cache")
+        cached.countBasket()
+        try check(cached.basketCount == 1 && cached.basketCacheRevision == nil,
+                  "Counting the basket does not eagerly build the basket list cache")
+        cached.openBasket()
+        guard let first = cached.basketCacheRevision else { throw CheckFailed(message: "The basket cache did not load") }
+        cached.closeBasket()
+        cached.openBasket()
+        try check(cached.basketCacheRevision == first, "Unchanged basket rows are reused")
+        let added = NoteFolder.url.appendingPathComponent("cache note 2.txt")
+        try Data("hello cache again".utf8).write(to: added)
+        history.record(added, text: "hello cache again")
+        cached.closeBasket()
+        cached.countBasket()
+        try check(cached.basketCount == 2 && cached.basketCacheRevision == first,
+                  "Counting after a new copy stays fast without rebuilding the basket cache")
+        cached.openBasket()
+        try check(cached.basketCacheRevision != first, "A new copy invalidates reused basket rows")
+        let second = cached.basketCacheRevision
+        history.remove(note)
+        cached.closeBasket()
+        cached.openBasket()
+        try check(cached.basketCacheRevision != second && cached.basketCount == 1,
+                  "Forgetting a row invalidates reused basket rows")
+        cached.closeBasket()
+        try check(!NoteFolder.contains(URL(fileURLWithPath: NoteFolder.root + ".."))
+                  && !NoteFolder.contains(URL(fileURLWithPath: NoteFolder.root + ".")),
+                  "NoteFolder fast path rejects parent and current directory entries")
+    }
+
+
+    /// T-118: when OCR arrives while the line is down and a search is
+    /// underway, the visible search results and an open basket list both
+    /// recompute without a manual objectWillChange send.
+    func checkOCRSearchRefresh() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        UserDefaults.standard.set(true, forKey: "soundOff")
+        let saved = Inbox.folder
+        defer { Inbox.folder = saved }
+        Inbox.folder = DataFolder.url.appendingPathComponent("OCR refresh shots", isDirectory: true)
+
+        func refreshLine(_ name: String, gate: OpenGate) -> Line {
+            let reader = SearchIndex(recognitionTimeout: 2, recognizeImage: { _ in
+                gate.wait()
+                return "lantern hidden words"
+            }, cancelRecognition: {})
+            let history = History(file: root.appendingPathComponent(name))
+            let line = Line(pasteboard: pasteboard, desktop: root, history: history, search: reader)
+            line.maxItems = 100; line.visibleCount = 8; line.revealed = true
+            return line
+        }
+
+        let gate = OpenGate()
+        let line = refreshLine("ocr-refresh-line.sqlite", gate: gate)
+        let shot = try png("Arrival line shot.png", in: Inbox.folder)
+        _ = line.hang(shot, quietly: true)
+        line.query = "lantern"
+        pump(0.1)
+        try check(!line.shown.map(\.url).contains(shot), "Before recognition the line search does not show the picture")
+        var refreshes = 0
+        let token = line.objectWillChange.sink { refreshes += 1 }
+        gate.release()
+        for _ in 0..<80 where line.matchCount != 1 { pump(0.05) }
+        try check(line.shown.map(\.url).contains(shot) && line.matchCount == 1 && refreshes > 0,
+                  "Recognized words arriving during a search show the line card")
+        withExtendedLifetime(token) {}
+
+        let basketGate = OpenGate()
+        let basket = refreshLine("ocr-refresh-basket.sqlite", gate: basketGate)
+        let basketShot = try png("Arrival basket shot.png", in: Inbox.folder)
+        _ = basket.hang(basketShot, quietly: true)
+        basket.query = "lantern"
+        basket.openBasket()
+        pump(0.1)
+        try check(!basket.basketRows.map(\.url).contains(basketShot), "Before recognition the basket list does not show the picture")
+        basketGate.release()
+        for _ in 0..<80 where !basket.basketRows.map(\.url).contains(basketShot) { pump(0.05) }
+        try check(basket.basketRows.map(\.url).contains(basketShot),
+                  "Recognized words arriving during a search update the open basket list")
+    }
+
+    /// T-118: putting a cleared batch back preserves whether a picture had
+    /// finished recognition. Never-read is still due for backfill; read but
+    /// empty is not.
+    func checkPutBackImageReadState() throws {
+        let saved = Inbox.folder
+        defer { Inbox.folder = saved }
+        Inbox.folder = DataFolder.url.appendingPathComponent("Putback OCR shots", isDirectory: true)
+        let history = History(file: root.appendingPathComponent("putback-ocr.sqlite"))
+        let clearing = Clearing(folder: root.appendingPathComponent("putback-ocr-cleared", isDirectory: true))
+        let unread = try png("Never read.png", in: Inbox.folder)
+        let empty = try png("Read empty.png", in: Inbox.folder)
+        history.recordImage(unread, text: nil)
+        history.recordImage(empty, text: "", recognized: true)
+        try check(history.imageReadModified(unread) == nil && history.imageReadModified(empty) != nil,
+                  "The fixture starts with one unread picture and one read empty picture")
+        guard let batch = clearing.clear([unread, empty], reason: "manual", history: history) else {
+            throw CheckFailed(message: "Nothing was cleared")
+        }
+        let unreadEntry = batch.entries.first { $0.path.hasSuffix("Never read.png") }
+        let emptyEntry = batch.entries.first { $0.path.hasSuffix("Read empty.png") }
+        try check(unreadEntry?.words == nil, "A never-read picture keeps no words marker in its clearing entry")
+        try check(emptyEntry?.words != nil, "A read picture with no text keeps its completion marker")
+        let back = clearing.putBack(batch.id, history: history)
+        try check(back.count == 2 && history.imageReadModified(unread) == nil,
+                  "A never-read picture put back is still waiting for recognition")
+        try check(history.imageReadModified(empty) != nil,
+                  "A read empty picture put back is not read again")
+    }
+
+    /// T-113: a large uncompressed TIFF inside the pixel limit is not thrown
+    /// away only because its uncompressed bytes pass the PNG byte limit.
+    func checkLargeTIFF() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        UserDefaults.standard.set(true, forKey: "soundOff")
+        ClipboardWatcher.imagesEnabled = true
+        let width = 6016, height = 3384
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+                                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                            colorSpaceName: .deviceRGB, bytesPerRow: width * 4, bitsPerPixel: 32),
+              let tiff = bitmap.representation(using: .tiff, properties: [.compressionMethod: NSBitmapImageRep.TIFFCompression.none])
+        else { throw CheckFailed(message: "Could not make the large TIFF fixture") }
+        try check(tiff.count > 64 * 1024 * 1024, "The TIFF fixture is larger than the PNG byte limit")
+        let history = History(file: root.appendingPathComponent("large-tiff.sqlite"))
+        var hung: [URL] = []
+        let watcher = ClipboardWatcher(pasteboard: pasteboard, history: history, isSecureInput: { false }, frontApp: { "com.apple.finder" },
+                                       onNew: { hung.append($0) }, onAgain: { _ in })
+        watcher.start()
+        pasteboard.clearContents()
+        let item = NSPasteboardItem()
+        item.setData(tiff, forType: .tiff)
+        pasteboard.writeObjects([item])
+        for _ in 0..<200 where hung.isEmpty { pump(0.1) }
+        watcher.stop()
+        try check(hung.count == 1, "A large TIFF within the pixel limit is kept")
+    }
+
+    /// T-107: recognition is supervised outside the app process. A wedged
+    /// read cannot keep the next picture from being read, a real wedged child
+    /// is ended, and unread pictures in an old history are caught up once.
+    func checkOCRProcess() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        UserDefaults.standard.set(true, forKey: "soundOff")
+        let first = try png("OCR first.png")
+        let second = try png("OCR second.png")
+        let calls = NSMutableArray()
+        let hanging = SearchIndex(recognitionTimeout: 0.2, firstRecognitionTimeout: 0.2, recognizeImage: { url in
+            calls.add(url.lastPathComponent)
+            if url == first {
+                while true { Thread.sleep(forTimeInterval: 1) }
+            }
+            return "second ocr words"
+        }, cancelRecognition: {})
+        hanging.update([first, second])
+        for _ in 0..<80 where !hanging.matches(second, SearchIndex.words("second")) { pump(0.05) }
+        try check(hanging.matches(second, SearchIndex.words("second ocr")) && !hanging.matches(first, SearchIndex.words("second")),
+                  "A recognizer that never returns for the first picture does not stop the second")
+        hanging.update([first, second])
+        pump(0.4)
+        try check(calls.count == 2, "A timed-out picture is not queued again during this run")
+
+        let speaker = ImageTextProcess(executable: URL(fileURLWithPath: "/bin/sh"), arguments: { _ in ["-c", "printf 'ok:Y2hpbGQgd29yZHM=\\n'"] })
+        try check(speaker.recognize(first) == "child words", "A child process prints one picture's words back")
+        let noisySpeaker = ImageTextProcess(executable: URL(fileURLWithPath: "/bin/sh"), arguments: { _ in ["-c", "printf 'notice\\nok:Y2hpbGQgd29yZHM=\\n'"] })
+        try check(noisySpeaker.recognize(first) == "child words", "A child process output ignores lines printed before ok:")
+
+        let sleeper = ImageTextProcess(executable: URL(fileURLWithPath: "/bin/sh"), arguments: { _ in ["-c", "exec sleep 30"] })
+        let supervised = SearchIndex(recognitionTimeout: 0.2, firstRecognitionTimeout: 0.2,
+                                     recognizeImage: { sleeper.recognize($0) },
+                                     cancelRecognition: { sleeper.cancel() })
+        supervised.update([first])
+        for _ in 0..<20 where sleeper.runningProcessIDs().isEmpty { pump(0.05) }
+        let pids = sleeper.runningProcessIDs()
+        try check(pids.count == 1, "A real child process starts for one recognition")
+        var gone = false
+        for _ in 0..<80 {
+            if !pids.isEmpty, pids.allSatisfy({ kill($0, 0) != 0 }), sleeper.runningProcessIDs().isEmpty { gone = true; break }
+            pump(0.05)
+        }
+        try check(gone, "A child that never returns is ended when its time is up")
+
+        // Coalescing: two answers arriving together cause one published
+        // refresh while the line is down.
+        let both = SearchIndex(recognitionTimeout: 1, firstRecognitionTimeout: 1, recognizeImage: { _ in "coalesced words" }, cancelRecognition: {})
+        let coalesced = Line(pasteboard: pasteboard, desktop: root, history: History(file: root.appendingPathComponent("ocr-coalesce.sqlite")), search: both)
+        coalesced.maxItems = 100; coalesced.visibleCount = 8; coalesced.revealed = true
+        pump(0.2)
+        var refreshes = 0
+        let token = coalesced.objectWillChange.sink { refreshes += 1 }
+        both.onChange()
+        pump(0.05)
+        both.onChange()
+        pump(0.4)
+        try check(refreshes == 1, "Recognition results inside 250 ms share one refresh")
+        coalesced.revealed = false
+        pump(0.1)
+        let beforeHidden = refreshes
+        both.onChange()
+        pump(0.3)
+        try check(refreshes == beforeHidden, "Recognition results do not refresh a tucked-away line")
+        withExtendedLifetime(token) {}
+
+        // A history from before the OCR column existed. The row with words is
+        // already read; the empty rows are read newest first, then never again.
+        let saved = Inbox.folder
+        defer { Inbox.folder = saved }
+        Inbox.folder = DataFolder.url.appendingPathComponent("OCR check shots", isDirectory: true)
+        let older = try png("OCR older.png", in: Inbox.folder)
+        let newer = try png("OCR newer.png", in: Inbox.folder)
+        let written = try png("OCR written.png", in: Inbox.folder)
+        let oldDocument = DataFolder.url.appendingPathComponent("OCR old manual.pdf")
+        try Data("%PDF-1.4 synthetic".utf8).write(to: oldDocument)
+        let base = DataFolder.url.standardizedFileURL.path + "/"
+        func rel(_ url: URL) -> String { String(url.standardizedFileURL.path.dropFirst(base.count)) }
+        let old = root.appendingPathComponent("ocr-old.sqlite")
+        var db: OpaquePointer?
+        sqlite3_open(old.path, &db)
+        sqlite3_exec(db, "CREATE TABLE item (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, hash BLOB NOT NULL, modified REAL NOT NULL, used REAL NOT NULL)", nil, nil, nil)
+        sqlite3_exec(db, "CREATE VIRTUAL TABLE item_text USING fts5(text, tokenize='trigram')", nil, nil, nil)
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        func add(_ id: Int, _ url: URL, _ text: String, _ used: TimeInterval) {
+            var stmt: OpaquePointer?
+            sqlite3_prepare_v2(db, "INSERT INTO item (id,path,hash,modified,used) VALUES (?,?,?,?,?)", -1, &stmt, nil)
+            sqlite3_bind_int64(stmt, 1, Int64(id))
+            sqlite3_bind_text(stmt, 2, rel(url), -1, transient)
+            sqlite3_bind_text(stmt, 3, "hash\(id)", -1, transient)
+            sqlite3_bind_double(stmt, 4, used)
+            sqlite3_bind_double(stmt, 5, used)
+            sqlite3_step(stmt)
+            sqlite3_finalize(stmt)
+            sqlite3_prepare_v2(db, "INSERT INTO item_text (rowid,text) VALUES (?,?)", -1, &stmt, nil)
+            sqlite3_bind_int64(stmt, 1, Int64(id))
+            sqlite3_bind_text(stmt, 2, text, -1, transient)
+            sqlite3_step(stmt)
+            sqlite3_finalize(stmt)
+        }
+        let now = Date().timeIntervalSince1970
+        add(1, older, "", now - 100)
+        add(2, newer, "", now)
+        add(3, written, "already read words", now - 50)
+        add(4, oldDocument, "", now - 25)
+        sqlite3_close(db)
+        let history = History(file: old)
+        try check(history.imageReadModified(written) != nil && history.imageReadModified(older) == nil && history.imageReadModified(newer) == nil,
+                  "Opening an old history marks rows that already have words as read")
+        let backfillCalls = NSMutableArray()
+        let backfillLock = NSLock()
+        var backfillActive = 0, backfillMostActive = 0
+        let reader = SearchIndex(recognitionTimeout: 1, firstRecognitionTimeout: 1, recognizeImage: { url in
+            backfillLock.lock(); backfillActive += 1; backfillMostActive = max(backfillMostActive, backfillActive); backfillLock.unlock()
+            defer { backfillLock.lock(); backfillActive -= 1; backfillLock.unlock() }
+            backfillCalls.add(url.lastPathComponent)
+            return "backfill " + url.lastPathComponent
+        }, cancelRecognition: {})
+        let line = Line(pasteboard: pasteboard, desktop: root, history: history, search: reader)
+        line.recognizeHistoryImages()
+        for _ in 0..<80 where history.imageReadModified(older) == nil || history.imageReadModified(newer) == nil { pump(0.05) }
+        let order = backfillCalls.map { $0 as! String }
+        try check(order == [newer.lastPathComponent, older.lastPathComponent]
+                  && history.words(of: newer)?.contains("backfill") == true && history.words(of: older)?.contains("backfill") == true,
+                  "Unread pictures in the history are caught up newest first and marked")
+        try check(backfillMostActive == 1, "Unread pictures are caught up one at a time")
+        try check(!history.unreadImages().contains(oldDocument), "Old documents are not waiting for picture recognition")
+        let againCalls = NSMutableArray()
+        let againReader = SearchIndex(recognitionTimeout: 1, firstRecognitionTimeout: 1, recognizeImage: { url in
+            againCalls.add(url.lastPathComponent)
+            return "again"
+        }, cancelRecognition: {})
+        let reopenedHistory = History(file: old)
+        let reopened = Line(pasteboard: pasteboard, desktop: root, history: reopenedHistory, search: againReader)
+        reopened.recognizeHistoryImages()
+        pump(0.4)
+        try check(againCalls.count == 0 && reopenedHistory.unreadImages().isEmpty,
+                  "Starting again does not read pictures already marked as read")
+
+        // Live screenshots jump ahead of queued history backfill, backfill
+        // does not bloat SearchIndex entries, and stop() halts queued work.
+        let bf1 = try png("Backfill 1.png", in: Inbox.folder)
+        let bf2 = try png("Backfill 2.png", in: Inbox.folder)
+        let bf3 = try png("Backfill 3.png", in: Inbox.folder)
+        let fresh = try png("Fresh live.png", in: Inbox.folder)
+        let prioLock = NSLock()
+        var prioOrder: [String] = []
+        let prioGate = DispatchSemaphore(value: 0)
+        let prioReader = SearchIndex(recognitionTimeout: 2, firstRecognitionTimeout: 2, recognizeImage: { url in
+            prioLock.lock(); prioOrder.append(url.lastPathComponent); prioLock.unlock()
+            if url == bf1 { _ = prioGate.wait(timeout: .now() + 2) }
+            return "prio " + url.lastPathComponent
+        }, cancelRecognition: {})
+        prioReader.readAgain(bf1)
+        prioReader.readAgain(bf2)
+        prioReader.readAgain(bf3)
+        for _ in 0..<40 {
+            prioLock.lock(); let started = !prioOrder.isEmpty; prioLock.unlock()
+            if started { break }
+            pump(0.02)
+        }
+        prioReader.update([fresh])
+        prioGate.signal()
+        for _ in 0..<100 {
+            prioLock.lock(); let count = prioOrder.count; prioLock.unlock()
+            if count == 4 { break }
+            pump(0.02)
+        }
+        pump(0.05)
+        prioLock.lock(); let finalPrioOrder = prioOrder; prioLock.unlock()
+        try check(finalPrioOrder == [bf1.lastPathComponent, fresh.lastPathComponent, bf2.lastPathComponent, bf3.lastPathComponent],
+                  "A new screenshot on the line is recognized ahead of queued history backfill")
+        try check(!prioReader.matches(bf2, SearchIndex.words("prio")) && prioReader.matches(fresh, SearchIndex.words("prio")),
+                  "Off-line history backfill does not add entries to SearchIndex")
+
+        let stop1 = try png("Stop 1.png", in: Inbox.folder)
+        let stop2 = try png("Stop 2.png", in: Inbox.folder)
+        let stopGate = DispatchSemaphore(value: 0)
+        var stopCalls: [String] = []
+        let stopReader = SearchIndex(recognitionTimeout: 2, firstRecognitionTimeout: 2, recognizeImage: { url in
+            prioLock.lock(); stopCalls.append(url.lastPathComponent); prioLock.unlock()
+            if url == stop1 { _ = stopGate.wait(timeout: .now() + 2) }
+            return "stopped"
+        }, cancelRecognition: { stopGate.signal() })
+        stopReader.readAgain(stop1)
+        stopReader.readAgain(stop2)
+        for _ in 0..<40 {
+            prioLock.lock(); let started = !stopCalls.isEmpty; prioLock.unlock()
+            if started { break }
+            pump(0.02)
+        }
+        stopReader.stop()
+        pump(0.25)
+        prioLock.lock(); let finalStopCalls = stopCalls; prioLock.unlock()
+        try check(finalStopCalls == [stop1.lastPathComponent],
+                  "Stopping recognition prevents queued pictures from starting during quit")
+    }
+
+    /// T-117: the first real Vision read after launch gets the cold-start
+    /// timeout; later pictures keep the ordinary one. Short stand-in values
+    /// keep the check fast.
+    func checkFirstOCRTimeout() throws {
+        try check(SearchIndex.coldRecognitionTimeout == 300 && SearchIndex.defaultRecognitionTimeout == 120,
+                  "The first recognition timeout is 300 seconds, later ones 120")
+        let document = root.appendingPathComponent("Timeout manual.pdf")
+        try Data("%PDF-1.4".utf8).write(to: document)
+        let first = try png("Timeout alpha.png")
+        let second = try png("Timeout beta.png")
+        let third = try png("Timeout gamma.png")
+        let calls = NSMutableArray()
+        let cancels = NSMutableArray()
+        let started = Date()
+        let reader = SearchIndex(recognitionTimeout: 0.2, firstRecognitionTimeout: 0.6, recognizeImage: { url in
+            calls.add(url.lastPathComponent)
+            if url == third { return "zebra words" }
+            while true { Thread.sleep(forTimeInterval: 1) }
+        }, cancelRecognition: { cancels.add(Date()) })
+        reader.update([document, first, second, third])
+        for _ in 0..<80 where !reader.matches(third, SearchIndex.words("zebra")) { pump(0.05) }
+        try check(reader.matches(third, SearchIndex.words("zebra words")), "A quick third picture is read after the first two time out")
+        try check(calls.count == 3 && cancels.count == 2, "The two hanging pictures each time out once")
+        let times = cancels.map { ($0 as! Date).timeIntervalSince(started) }.sorted()
+        try check(times.count == 2 && times[0] >= 0.45 && times[0] < 1.5,
+                  "The first hanging picture waits for the longer first timeout")
+        try check(times.count == 2 && times[1] - times[0] >= 0.12 && times[1] - times[0] < 0.45,
+                  "The next hanging picture keeps the ordinary timeout")
+        try check(!calls.contains("Timeout manual.pdf"), "A file does not spend the first Vision timeout")
+        reader.update([document, first, second, third])
+        pump(0.2)
+        try check(calls.count == 3, "Pictures that timed out are not queued again during this run")
     }
 
     /// A large picture in EnCopy's folder, for shrinking.
@@ -2190,6 +2657,9 @@ struct CheckFailed: Error { let message: String }
         UserDefaults.standard.set("vaporwave", forKey: "theme")
         try check(Theme.current == .paper, "An unknown theme falls back to paper")
         try check(Set(Theme.allCases.map(\.title)).count == 7, "Each theme has its own name")
+        try check(FairyLights.animates(active: true, reduceMotion: false), "Christmas lights animate while the line is down")
+        try check(!FairyLights.animates(active: false, reduceMotion: false) && !FairyLights.animates(active: true, reduceMotion: true),
+                  "Christmas lights stay still tucked away or with Reduce Motion")
         // T-072: the Christmas theme is always there to pick, and it alone is marked seasonal.
         try check(Theme.allCases.filter(\.isSeasonal) == [.christmas], "Only the Christmas theme is seasonal")
         themed.theme = .christmas
@@ -2503,15 +2973,30 @@ struct CheckFailed: Error { let message: String }
     /// Review 2, on #4: a picture copied in Finder is found by its name and
     /// folder, as a file is; EnCopy's own screenshots only by what they show.
     func checkFinderPicturesByName() throws {
-        let named = line()
+        let never = SearchIndex(recognitionTimeout: 60, firstRecognitionTimeout: 60, recognizeImage: { _ in
+            while true { Thread.sleep(forTimeInterval: 1) }
+        }, cancelRecognition: {})
+        let named = line(search: never)
         let picture = try png("Taxi receipt.png", in: root.appendingPathComponent("Receipts 2027", isDirectory: true))
         let own = try png("Own taxi shot.png", in: DataFolder.url.appendingPathComponent("Name check shots", isDirectory: true))
-        for url in [picture, own] { _ = named.hang(url, quietly: true) }      // what hangs is what is indexed
-        // Text recognition runs alongside; under load it can take several seconds.
+        let video = try movie("Taxi clip.mov", in: root.appendingPathComponent("Taxi videos", isDirectory: true))
+        for url in [picture, own, video] { _ = named.hang(url, quietly: true) }      // what hangs is what is indexed
+        // The name is indexed before recognition; this recognizer never answers.
         for _ in 0..<400 where !named.search.matches(picture, SearchIndex.words("taxi")) { pump(0.05) }
         try check(named.search.matches(picture, SearchIndex.words("taxi receipt")) && named.search.matches(picture, SearchIndex.words("receipts 2027")),
                   "A picture from Finder is found by its name and its folder")
+        try check(named.search.matches(video, SearchIndex.words("taxi clip")) && named.search.matches(video, SearchIndex.words("taxi videos")),
+                  "A video from Finder is found by its name and its folder")
         try check(!named.search.matches(own, SearchIndex.words("taxi")), "EnCopy's own screenshot is not found by its file name")
+
+        let reader = SearchIndex(recognitionTimeout: 1, firstRecognitionTimeout: 1, recognizeImage: { _ in "printed invoice words" }, cancelRecognition: {})
+        let appended = line(search: reader)
+        let copy = try png("Folder taxi copy.png", in: root.appendingPathComponent("Receipts 2027", isDirectory: true))
+        _ = appended.hang(copy, quietly: true)
+        for _ in 0..<80 where !appended.search.matches(copy, SearchIndex.words("printed")) { pump(0.05) }
+        try check(appended.search.matches(copy, SearchIndex.words("printed invoice"))
+                  && appended.search.matches(copy, SearchIndex.words("folder taxi copy")),
+                  "A Finder picture keeps its name when recognized words are added")
     }
 
     /// Review 2, on #6: with Tab narrowing the line, "take down everything to
@@ -3439,6 +3924,7 @@ struct CheckFailed: Error { let message: String }
 
 @main struct RunChecks {
     @MainActor static func main() {
+        if ImageTextRecognition.runChildIfNeeded(CommandLine.arguments) { exit(0) }
         guard Bundle.main.bundleIdentifier == "local.encopy.checks", CommandLine.arguments.count == 2,
               NSHomeDirectory() != String(cString: getpwuid(getuid())!.pointee.pw_dir) else {
             fatalError("Run with scripts/check.sh")

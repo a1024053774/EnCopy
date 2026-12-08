@@ -282,6 +282,13 @@
 "Give what a card's menu does — Hold, Markup, Show in Finder and more — keys of your own in Settings → The line. None has one until you set it." = "右键菜单里的拿在手上、标记、在访达中显示这些事，能在设置 → 晾衣绳里自己设快捷键，默认都没有。";
 "Menu bar icon hidden? Open EnCopy again and Settings opens. ⌘W closes EnCopy's windows and tucks the line away." = "菜单栏图标被挤掉时，再打开一次 EnCopy 就弹出设置；⌘W 能关窗口，也能收起绳子。";
 
+
+/* What's new in 0.4.7 */
+"Text recognition no longer gets stuck: screenshots after a stuck one can be found by the words in them again." = "识图卡住不再挡住后面的图：之后的截图又能按图里的字搜到了。";
+"With a long history, bringing down the line, searching and opening the basket are faster." = "历史很长时，放下绳子、搜索和打开篮子都更快了。";
+"The line uses less power while tucked away." = "绳子收起时更省电。";
+"Large TIFF pictures can be kept now." = "大的 TIFF 图片也能存下来了。";
+
 /* What's new in 0.4.6 */
 "EnCopy is on Windows now: the same line, Alt+C instead of ⌥C. What each computer copies stays on that computer; nothing is synced." = "EnCopy 有 Windows 版了：同一根晾衣绳，⌥C 换成 Alt+C。两台电脑各记各的，什么都不同步。";
 "Two copies made close together are both kept now. Before, the first of two copies within half a second could be missed." = "连着很快复制两次，两次都记下了。以前半秒内的两次复制，前一次可能漏掉。";

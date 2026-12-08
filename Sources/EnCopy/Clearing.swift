@@ -37,7 +37,9 @@ final class Clearing {
         let dir = folder.appendingPathComponent(id, isDirectory: true)
         let fm = FileManager.default
         let kept = Dictionary(history.kept().map { ($0.url.standardizedFileURL.path, $0) }, uniquingKeysWith: { a, _ in a })
+        let wordsByPath = history.keptWords()
         var entries: [Entry] = []
+        var moved: [URL] = []
         for url in urls {
             guard let path = history.relative(url) else { continue }
             // Already gone, deleted in Finder say: only its row is left to clear.
@@ -46,24 +48,33 @@ final class Clearing {
             do {
                 try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let info = kept[url.standardizedFileURL.path]
+                var words = isText(url) ? nil : (wordsByPath[url.standardizedFileURL.path] ?? history.words(of: url))
+                if !isText(url), !isFileList(url), !isFile(url), history.imageReadModified(url) == nil {
+                    words = nil
+                }
                 let entry = Entry(path: path, used: (info?.used ?? now).timeIntervalSince1970, app: info?.app,
-                                  words: isText(url) ? nil : history.words(of: url), shrunk: info?.shrunk ?? false)
+                                  words: words, shrunk: info?.shrunk ?? false)
                 try fm.moveItem(at: url, to: target)
-                history.remove(url)
                 entries.append(entry)
+                moved.append(url)
             } catch {
                 log.error("Could not clear \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
             }
         }
         guard !entries.isEmpty else { try? fm.removeItem(at: dir); return nil }
         let batch = Batch(id: id, date: now, reason: reason, entries: entries)
+        var written = false
         do {
+            // The manifest first, then the row deletes: a failure in between
+            // leaves a row as well as the moved file, never neither.
             try JSONEncoder().encode(batch).write(to: dir.appendingPathComponent("batch.json"), options: .atomic)
             try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+            written = true
         } catch {
             log.error("Could not write a cleared batch: \(error.localizedDescription, privacy: .public)")
         }
-        return batch
+        if written { history.remove(moved) }
+        return written ? batch : nil
     }
 
     /// Every batch still kept, newest first.
@@ -101,7 +112,7 @@ final class Clearing {
             } else if isFileList(to) {
                 history.recordFileList(to, app: entry.app)
             } else {
-                history.recordImage(to, text: entry.words ?? "")
+                history.recordImage(to, text: entry.words)
                 history.setApp(to, entry.app)
             }
             history.setUsed(to, Date(timeIntervalSince1970: entry.used))
@@ -294,25 +305,26 @@ struct CleanupFilter: Equatable {
         let words = SearchIndex.words(text)
         // The words through the full-text index, once, not row by row (review #15).
         let matching: Set<String>? = words.isEmpty ? nil
-            : Set(history.search(words, onLine: [], limit: max(1, history.count)).basket.map { $0.standardizedFileURL.path })
+            : Set(history.search(words, onLine: [], limit: max(1, history.count)).basket.map { $0.path })
+        let texts = kind == nil ? [:] : history.keptWords()
         let picked = history.kept().filter { item in
-            guard !onLine.contains(item.url.standardizedFileURL.path) else { return false }
+            guard !onLine.contains(item.path) else { return false }
             if let days = olderThanDays, now.timeIntervalSince(item.used) <= days * 86400 { return false }
             if let app, item.app != app { return false }
             if let kind {
                 // Text or link from the words kept, not by reading each note (review 2, on #15).
-                let actual: Line.Kind = isText(item.url) ? (Note.isLink(item.url, words: history.words(of: item.url)) ? .link : .text)
+                let actual: Line.Kind = isText(item.url) ? (Note.isLink(item.url, words: texts[item.path]) ? .link : .text)
                     : isKeptImage(item.url) ? .image : .file
                 if actual != kind { return false }
             }
-            if let matching, !matching.contains(item.url.standardizedFileURL.path) { return false }
+            if let matching, !matching.contains(item.path) { return false }
             return true
         }
         // What is gone from the disk is not listed as going to Recently
         // Cleared; its row goes now (review 2, on #13).
         var present: [History.Kept] = []
         for item in picked {
-            if FileManager.default.fileExists(atPath: item.url.path) { present.append(item) } else { history.remove(item.url) }
+            if access(item.path, F_OK) == 0 { present.append(item) } else { history.remove(item.url) }
         }
         return present.sorted { $0.used > $1.used }.map(\.url)
     }

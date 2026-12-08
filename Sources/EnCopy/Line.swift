@@ -7,6 +7,29 @@ import os
 
 let log = Logger(subsystem: "app.encopy.EnCopy", category: "line")
 
+/// Bumped whenever screens, spaces, the menu bar or full-screen behavior
+/// changes the meaning of a mouse position. It is a process-wide input of
+/// HiddenMouseState because settings windows can change it while the app
+/// delegate's hidden mouse timer is asleep.
+enum MouseConfiguration {
+    nonisolated(unsafe) static var version = 0
+}
+
+/// What must stay the same before a hidden mouse tick with an unmoved
+/// pointer can be skipped: where the pointer is, the screens/settings
+/// version, and whether anything hangs that could be revealed.
+struct HiddenMouseState: Equatable {
+    var mouse: NSPoint
+    var configuration: Int
+    var liveCount: Int
+}
+
+func shouldSkipHiddenTick(state: HiddenMouseState, last: HiddenMouseState?,
+                          hotZoneSince: Date?, hasOpenGaps: Bool) -> Bool {
+    guard hotZoneSince == nil, !hasOpenGaps, let last else { return false }
+    return state == last
+}
+
 /// One screenshot hanging on the line.
 struct Pegged: Identifiable, Equatable {
     let id = UUID()
@@ -55,7 +78,7 @@ final class Line: ObservableObject {
             gustWork = nil
             // Coming down, it starts at home: the basket's papers from the
             // last slide went back while it was out of sight (T-087).
-            if revealed { dropTrail(); scheduleGust(); refreshNotes(); countBasket() }
+            if revealed { dropTrail(); scheduleGust(); refreshNotes(); countBasket(); recomputeSearch() }
         }
     }
 
@@ -126,7 +149,11 @@ final class Line: ObservableObject {
     // MARK: Searching
 
     /// The words of what hangs, read once per item.
-    let search = SearchIndex()
+    let search: SearchIndex
+    /// OCR results arriving together share one refresh, a quarter of a
+    /// second after the last one; tucked away, they only go into the history.
+    private var searchRefreshWork: DispatchWorkItem?
+
     /// What is typed in the search field under the line.
     @Published var query = "" {
         didSet { lastKeyAt = Date(); if isSearching { dropTrail() }; recomputeSearch() }
@@ -238,6 +265,24 @@ final class Line: ObservableObject {
 
     var basketRows: [BasketRow] { basketGroups.flatMap(\.rows) }
 
+    /// A stable dump of what the open basket derives through its cache, for
+    /// the stress harness. `resetCache` recomputes the same answer without
+    /// the cache; no user-facing action calls this.
+    func basketAuditForCheck(resetCache: Bool, now: Date = Date()) -> String {
+        let before = basketCache
+        if resetCache { basketCache = nil }
+        loadBasket(now: now)
+        let groups = basketGroups.map { group in
+            group.title + "=" + group.rows.map { row in
+                [row.url.standardizedFileURL.path, String(row.used.timeIntervalSince1970), row.app ?? "-"].joined(separator: "|")
+            }.joined(separator: ",")
+        }.joined(separator: ";")
+        let kinds = basketKindCounts.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ",")
+        let result = ["groups=" + groups, "count=\(basketCount)", "matches=\(basketMatchCount)", "kinds=" + kinds].joined(separator: "\n")
+        if resetCache, let before { basketCache = before }
+        return result
+    }
+
     /// Whether the handle hangs at the end of the line: when it came down
     /// with ⌥C or for the pointer, not when it only peeks at something new.
     @Published var handleShown = false
@@ -281,7 +326,11 @@ final class Line: ObservableObject {
     /// Counted when the line comes down; the list itself is read when it opens.
     func countBasket() {
         let onLine = onLinePaths
-        basketCount = history.kept().filter { !onLine.contains($0.url.standardizedFileURL.path) }.count
+        if let cache = basketCache, cache.revision == history.revision, cache.onLine == onLine {
+            basketCount = cache.rows.count
+            return
+        }
+        basketCount = history.countKept(excluding: onLine)
     }
 
     /// The group title for when something was last used: today, yesterday,
@@ -302,38 +351,67 @@ final class Line: ObservableObject {
         return f
     }()
 
+
+    /// The unchanged rows and words behind the basket list. Rebuilding them
+    /// for every keystroke costs more than the grouping itself in a long
+    /// history; any successful history write or any change in what hangs
+    /// makes this cache stale.
+    private struct BasketCache {
+        let revision: Int
+        let onLine: Set<String>
+        let allByPath: [String: History.Kept]
+        let rows: [BasketRow]
+        let texts: [String: String]
+        let kindsByPath: [String: Kind]
+    }
+
+    private var basketCache: BasketCache?
+    var basketCacheRevision: Int? { basketCache?.revision }
+
+    private func basketSnapshot() -> BasketCache {
+        let onLine = onLinePaths
+        if let cache = basketCache, cache.revision == history.revision, cache.onLine == onLine { return cache }
+        let all = history.kept()
+        let allByPath = Dictionary(all.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+        let offline = all.filter { !onLine.contains($0.path) }.sorted { $0.used > $1.used }
+        let rows = offline.map { BasketRow(url: $0.url, used: $0.used, app: $0.app) }
+        let texts = history.keptWords()
+        var kinds: [String: Kind] = [:]
+        for item in offline { kinds[item.path] = kind(of: item.url, words: texts[item.path] ?? "") }
+        let cache = BasketCache(revision: history.revision, onLine: onLine, allByPath: allByPath,
+                                rows: rows, texts: texts, kindsByPath: kinds)
+        basketCache = cache
+        return cache
+    }
+
     /// Reads the list: every kept thing not on the line whose file is still
     /// there, or, with words typed, what the history finds for them, however
     /// far back, after what matches on the line (T-084). Tab's kind narrows both.
     private func loadBasket(now: Date = Date()) {
-        let onLine = onLinePaths
-        let all = history.kept()
-        let kept = all.filter { !onLine.contains($0.url.standardizedFileURL.path) }
+        let cache = basketSnapshot()
         let words = SearchIndex.words(query)
         var rows: [BasketRow]
         // The line's own matches, as they hang from left to right: what is
         // typed searches everything, not only the basket (T-084).
         var lineRows: [BasketRow] = []
         if words.isEmpty {
-            rows = kept.sorted { $0.used > $1.used }
-                .map { BasketRow(url: $0.url, used: $0.used, app: $0.app) }
+            rows = cache.rows
         } else {
-            let byPath = Dictionary(all.map { ($0.url.standardizedFileURL.path, $0) }, uniquingKeysWith: { a, _ in a })
             let found = history.search(words, onLine: liveHistoryURLs, limit: Int.max)
             rows = found.basket.compactMap { url in
-                byPath[url.standardizedFileURL.path].map { BasketRow(url: $0.url, used: $0.used, app: $0.app) }
+                cache.allByPath[url.path].map { BasketRow(url: $0.url, used: $0.used, app: $0.app) }
             }
             lineRows = hangingInPlace.filter { matches($0, found: found, words: words) }.map { item in
-                let known = byPath[item.url.standardizedFileURL.path]
+                let known = cache.allByPath[item.url.standardizedFileURL.path]
                 return BasketRow(url: item.url, used: known?.used ?? Note.modificationDate(item.url) ?? now,
                                  app: known?.app ?? history.app(of: item.url))
             }
         }
-        rows = rows.filter { FileManager.default.fileExists(atPath: $0.url.path) }
+        rows = rows.filter { access($0.url.path, F_OK) == 0 }
         // Counted before Tab's kind narrows them, for the chips above the
         // list (T-047); told apart by the words kept, so no file is read.
-        // What hangs is read already: its own kind.
-        let texts = history.keptWords()
+        // What hangs is read already: its own kind. Basket kinds and words
+        // come from the cache; only the line's changing rows are classified here.
         var counts: [Kind: Int] = [:]
         var kinds: [URL: Kind] = [:]
         for row in lineRows {
@@ -342,7 +420,7 @@ final class Line: ObservableObject {
             counts[k, default: 0] += 1
         }
         for row in rows {
-            let k = kind(of: row.url, words: texts[row.url.standardizedFileURL.path] ?? "")
+            let k = cache.kindsByPath[row.url.path] ?? kind(of: row.url, words: cache.texts[row.url.path] ?? "")
             kinds[row.url] = k
             counts[k, default: 0] += 1
         }
@@ -363,7 +441,7 @@ final class Line: ObservableObject {
         }
         if let done = title { groups.append(BasketGroup(title: done, rows: run)) }
         basketGroups = groups
-        basketCount = kept.count
+        basketCount = cache.rows.count
         if !basketRows.contains(where: { $0.url == basketPick }) { basketPick = basketRows.first?.url }
     }
 
@@ -728,10 +806,12 @@ final class Line: ObservableObject {
 
     init(pasteboard: NSPasteboard = .general,
          desktop: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop"),
-         history: History? = nil) {
+         history: History? = nil,
+         search: SearchIndex? = nil) {
         self.pasteboard = pasteboard
         self.desktop = desktop
         self.history = history ?? History()
+        self.search = search ?? SearchIndex()
         let kept = self.history
         Note.sourceOf = { [weak kept] url in kept?.app(of: url).flatMap(History.appName) }
         Note.clearsOf = { [weak kept] url in kept?.ttl(of: url).map(Line.clearsText) }
@@ -739,13 +819,20 @@ final class Line: ObservableObject {
         try? FileManager.default.removeItem(at: Self.holding)
         // The words read from a kept picture go into the history, so the
         // basket finds it after it falls off the line.
-        search.onRead = { [weak self] url, text in
+        self.search.onRead = { [weak self] url, text in
             guard let self, self.isKeptImage(url) else { return }
-            self.history.recordImage(url, text: text)
+            self.history.recordImage(url, text: text, recognized: true)
         }
-        search.onChange = { [weak self] in
-            self?.recomputeSearch()
-            self?.objectWillChange.send()
+        self.search.onChange = { [weak self] in
+            guard let self, self.revealed else { return }
+            self.searchRefreshWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.revealed else { return }
+                self.searchRefreshWork = nil
+                self.recomputeSearch()
+            }
+            self.searchRefreshWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
         }
         // What already hangs is read once, a moment after launch.
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.indexForSearch() }
@@ -754,6 +841,18 @@ final class Line: ObservableObject {
     private func indexForSearch() {
         search.update(items.filter { !$0.falling }.map(\.url))
     }
+
+    /// Catch up with pictures already in the history that have never been
+    /// read, newest first. Each is marked when read, so the next launch does
+    /// not start over; one that failed waits for that next launch.
+    func recognizeHistoryImages() {
+        for url in history.unreadImages() where isKeptImage(url) && FileManager.default.fileExists(atPath: url.path) {
+            search.readAgain(url)
+        }
+    }
+
+    /// The recognition child is the app's to end when it quits.
+    func stopImageRecognition() { search.stop() }
 
     // MARK: Hanging and dropping
 
@@ -837,6 +936,10 @@ final class Line: ObservableObject {
     /// place while the pointer stays on the line, so the next cross stays
     /// under it while discarding several in a row.
     private var lastFall = Date.distantPast
+
+    /// Fallen photos still holding their places; while one does, the hidden
+    /// mouse tick cannot sleep or it would never close the gap.
+    var hasOpenGaps: Bool { items.contains(where: { $0.falling }) }
 
     /// The pointer left the line: the gaps close, once the last photo has
     /// finished falling.
@@ -1505,7 +1608,7 @@ final class Line: ObservableObject {
         guard slidesOn, wanted > trail.count else { return false }
         if trailSource == nil {
             let onLine = onLinePaths
-            trailSource = history.kept().filter { !onLine.contains($0.url.standardizedFileURL.path) }
+            trailSource = history.kept().filter { !onLine.contains($0.path) }
                 .sorted { $0.used > $1.used }.map(\.url)
                 .filter { FileManager.default.fileExists(atPath: $0.path) }
             trailNext = 0

@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let zoom = Zoom()
     private var cancellables = Set<AnyCancellable>()
     private var mouseTimer: Timer?
+    private var lastHiddenMouse: HiddenMouseState?
     /// Once a minute: copies whose own time ran out are cleared.
     private var expiryTimer: Timer?
     /// Keeps ⌘W closing EnCopy's own windows (T-086).
@@ -64,7 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// menu open it.
     static var opensFromMenuBar: Bool {
         get { !UserDefaults.standard.bool(forKey: "menuBarRevealOff") }
-        set { UserDefaults.standard.set(!newValue, forKey: "menuBarRevealOff") }
+        set {
+            UserDefaults.standard.set(!newValue, forKey: "menuBarRevealOff")
+            MouseConfiguration.version += 1
+        }
     }
 
     /// Something new hanging shows itself for a moment. Off, it hangs
@@ -105,6 +109,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if ClipboardWatcher.isEnabled { clipboardWatcher.start() }
         line.clearExpired()
         retentionIfDue()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            self?.line.recognizeHistoryImages()
+        }
         let expiry = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 // Not while you are picking: nothing leaves under your hand.
@@ -208,6 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 MainActor.assumeIsolated {
                     // Opened on purpose counts for the Space it was opened on.
                     if name == NSWorkspace.activeSpaceDidChangeNotification { self?.openedOnPurpose = false }
+                    MouseConfiguration.version += 1
                     self?.refresh()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                         self?.refresh()
@@ -223,6 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             MainActor.assumeIsolated {
                 self?.panel.placeOnScreen()
                 self?.updateCapacity()
+                MouseConfiguration.version += 1
             }
         }
 
@@ -267,6 +276,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        line.stopImageRecognition()
         if Inbox.isEnabled { Inbox.restore() }
         Share.shared.clearAll()
     }
@@ -827,6 +837,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func tick() {
         let mouse = NSEvent.mouseLocation
         let now = Date()
+        let hiddenMouse = HiddenMouseState(mouse: mouse, configuration: MouseConfiguration.version,
+                                           liveCount: line.liveCount)
+        if !isRevealed,
+           shouldSkipHiddenTick(state: hiddenMouse, last: lastHiddenMouse,
+                                     hotZoneSince: hotZoneSince, hasOpenGaps: line.hasOpenGaps) {
+            return
+        }
+        lastHiddenMouse = hiddenMouse
 
         let screenUnderPointer = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) }
         let inMenuBar = screenUnderPointer.map { NSMouseInRect(mouse, Self.menuBarBand(of: $0), false) } ?? false
