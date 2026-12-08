@@ -66,6 +66,8 @@ final class ImageTextProcess {
     private let argumentsForURL: (URL) -> [String]
     private let lock = NSLock()
     private var running: [Int32: Process] = [:]
+    private var stopped = false
+    private var generation = 0
 
     init(executable: URL? = nil, arguments: ((URL) -> [String])? = nil) {
         self.executable = executable ?? Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
@@ -78,10 +80,22 @@ final class ImageTextProcess {
         return Array(running.keys)
     }
 
+    func stop() {
+        lock.lock()
+        stopped = true
+        lock.unlock()
+        cancel()
+    }
+
     func cancel() {
         lock.lock()
+        generation += 1
         let processes = Array(running.values)
         lock.unlock()
+        terminate(processes)
+    }
+
+    private func terminate(_ processes: [Process]) {
         for process in processes where process.isRunning { process.terminate() }
         let deadline = Date().addingTimeInterval(1)
         while Date() < deadline, processes.contains(where: \.isRunning) {
@@ -91,6 +105,13 @@ final class ImageTextProcess {
     }
 
     func recognize(_ url: URL) -> String? {
+        lock.lock()
+        if stopped {
+            lock.unlock()
+            return nil
+        }
+        let gen = generation
+        lock.unlock()
         let process = Process()
         process.executableURL = executable
         process.arguments = argumentsForURL(url)
@@ -99,8 +120,13 @@ final class ImageTextProcess {
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch { return nil }
         lock.lock()
-        running[process.processIdentifier] = process
+        let aborted = stopped || generation != gen
+        if !aborted { running[process.processIdentifier] = process }
         lock.unlock()
+        if aborted {
+            terminate([process])
+            return nil
+        }
         defer {
             lock.lock()
             running[process.processIdentifier] = nil
@@ -120,7 +146,9 @@ final class ImageTextProcess {
         drained.wait()
         let data = box.take()
         guard process.terminationReason == .exit, process.terminationStatus == 0,
-              let line = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).first else { return nil }
+              let line = String(decoding: data, as: UTF8.self)
+                .split(whereSeparator: \.isNewline)
+                .last(where: { $0.hasPrefix("ok:") || $0 == "fail:" }) else { return nil }
         guard line.hasPrefix("ok:"), let decoded = Data(base64Encoded: String(line.dropFirst(3))) else { return nil }
         return String(decoding: decoded, as: UTF8.self)
     }
@@ -149,6 +177,15 @@ final class SearchIndex {
         var complete = true
     }
 
+    private struct Job {
+        let url: URL
+        let path: String
+        let modified: Double
+        /// Live items stay in `entries` (`SearchIndex.json`); off-line history
+        /// backfill writes only through `onRead` into `History`.
+        let storeInIndex: Bool
+    }
+
     private final class RecognitionBox: @unchecked Sendable {
         private var result: String??
         private let lock = NSLock()
@@ -165,7 +202,11 @@ final class SearchIndex {
     }
 
     private var entries: [String: Entry] = [:]
-    private var reading: Set<String> = []
+    private var livePending: [Job] = []
+    private var backfillPending: [Job] = []
+    private var activePath: String?
+    private var activeStoreInIndex = false
+    private var stopped = false
     /// Failed or timed out here: not queued again until EnCopy starts again.
     private var failed: Set<String> = []
     private var saveWork: DispatchWorkItem?
@@ -173,6 +214,7 @@ final class SearchIndex {
     nonisolated private static let workers = DispatchQueue(label: "app.encopy.read-text-worker", qos: .utility, attributes: .concurrent)
     nonisolated private let recognizeImage: (URL) -> String?
     nonisolated private let cancelRecognition: () -> Void
+    nonisolated private let stopRecognition: () -> Void
     nonisolated private let recognitionTimeout: TimeInterval
     nonisolated private let firstRecognitionTimeout: TimeInterval
     /// Vision's first load in a launch can take much longer than the warm
@@ -194,13 +236,16 @@ final class SearchIndex {
          cancelRecognition: (() -> Void)? = nil) {
         if let recognizeImage {
             self.recognizeImage = recognizeImage
-            self.cancelRecognition = cancelRecognition ?? {}
+            let cancel = cancelRecognition ?? {}
+            self.cancelRecognition = cancel
+            self.stopRecognition = cancel
             self.recognitionTimeout = recognitionTimeout
             self.firstRecognitionTimeout = firstRecognitionTimeout
         } else {
             let process = ImageTextProcess()
             self.recognizeImage = { process.recognize($0) }
             self.cancelRecognition = { process.cancel() }
+            self.stopRecognition = { process.stop() }
             self.recognitionTimeout = recognitionTimeout
             self.firstRecognitionTimeout = firstRecognitionTimeout
         }
@@ -210,8 +255,14 @@ final class SearchIndex {
         }
     }
 
-    /// Ends the child reading now, when EnCopy is going away.
-    func stop() { cancelRecognition() }
+    /// Ends the child reading now, when EnCopy is going away, and keeps queued
+    /// pictures from starting another child during shutdown.
+    func stop() {
+        stopped = true
+        livePending.removeAll()
+        backfillPending.removeAll()
+        stopRecognition()
+    }
 
     /// Keeps the words of exactly what hangs: reads what is new or changed,
     /// forgets what left. Cheap when nothing changed.
@@ -220,22 +271,23 @@ final class SearchIndex {
         let before = entries.count
         entries = entries.filter { live.contains($0.key) }
         if entries.count != before { scheduleSave() }
-        for url in urls where !isText(url) { read(url) }
+        for url in urls where !isText(url) { read(url, backfill: false) }
     }
 
     /// A history picture being caught up with. Its cached entry is not
-    /// enough: the history needs its own completion mark.
-    func readAgain(_ url: URL) { read(url, force: true) }
+    /// enough: the history needs its own completion mark, and it waits behind
+    /// anything hanging on the line.
+    func readAgain(_ url: URL) { read(url, backfill: true) }
 
-    private func read(_ url: URL, force: Bool = false) {
+    private func read(_ url: URL, backfill: Bool) {
         let path = url.path
-        guard !reading.contains(path), !failed.contains(path),
+        guard !stopped, !failed.contains(path),
               let modified = Note.modificationDate(url)?.timeIntervalSince1970 else { return }
-        if !force, entries[path]?.modified == modified, entries[path]?.complete != false { return }
+        if !backfill, entries[path]?.modified == modified, entries[path]?.complete != false { return }
         // A Finder picture or video is searchable by its name before Vision
         // answers. Recognition can take many seconds on a cold start, and it
         // can wedge outright; neither may hide the name.
-        if Self.indexesName(url) {
+        if !backfill, Self.indexesName(url) {
             let named = Entry(modified: modified, text: Self.fold(Self.nameAndFolder(url)), complete: false)
             if entries[path] != named {
                 entries[path] = named
@@ -243,25 +295,58 @@ final class SearchIndex {
                 onChange()
             }
         }
-        let reachesVision = !isFileList(url) && !isFile(url)
+        if activePath == path {
+            if !backfill { activeStoreInIndex = true }
+            return
+        }
+        if backfill {
+            guard !livePending.contains(where: { $0.path == path }),
+                  !backfillPending.contains(where: { $0.path == path }) else { return }
+            backfillPending.append(Job(url: url, path: path, modified: modified, storeInIndex: false))
+        } else {
+            backfillPending.removeAll { $0.path == path }
+            guard !livePending.contains(where: { $0.path == path }) else { return }
+            livePending.append(Job(url: url, path: path, modified: modified, storeInIndex: true))
+        }
+        drainNext()
+    }
+
+    private func drainNext() {
+        guard !stopped, activePath == nil else { return }
+        let job: Job
+        if !livePending.isEmpty {
+            job = livePending.removeFirst()
+        } else if !backfillPending.isEmpty {
+            job = backfillPending.removeFirst()
+        } else {
+            return
+        }
+        let reachesVision = !isFileList(job.url) && !isFile(job.url)
         let timeout = reachesVision && coldRecognitionPending ? firstRecognitionTimeout : recognitionTimeout
         if reachesVision { coldRecognitionPending = false }
-        reading.insert(path)
+        activePath = job.path
+        activeStoreInIndex = job.storeInIndex
         queue.async { [weak self] in
             guard let self else { return }
-            let result = self.recognize(url, timeout: timeout)
+            let result = self.recognize(job.url, timeout: timeout)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    self.reading.remove(path)
-                    guard let result else {
-                        self.failed.insert(path)
-                        return
+                    let store = self.activeStoreInIndex
+                    self.activePath = nil
+                    self.activeStoreInIndex = false
+                    guard !self.stopped else { return }
+                    if let result {
+                        if !result.complete { self.failed.insert(job.path) }
+                        if store || self.entries[job.path] != nil {
+                            self.entries[job.path] = Entry(modified: job.modified, text: Self.fold(result.text), complete: result.complete)
+                            self.scheduleSave()
+                        }
+                        if result.complete { self.onRead(job.url, result.text) }
+                        self.onChange()
+                    } else {
+                        self.failed.insert(job.path)
                     }
-                    if !result.complete { self.failed.insert(path) }
-                    self.entries[path] = Entry(modified: modified, text: Self.fold(result.text), complete: result.complete)
-                    self.onRead(url, result.text)
-                    self.scheduleSave()
-                    self.onChange()
+                    self.drainNext()
                 }
             }
         }

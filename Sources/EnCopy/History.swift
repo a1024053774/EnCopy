@@ -279,6 +279,27 @@ final class History {
         return out
     }
 
+    /// How many kept items are off the line: one count in SQLite, without
+    /// reading the rows or their words.
+    func countKept(excluding onLine: Set<String>) -> Int {
+        guard let total = try? scalar("SELECT COUNT(*) FROM item WHERE ttl IS NULL") else { return 0 }
+        let keptPaths = onLine.compactMap { path -> String? in
+            path.hasPrefix(Self.root) ? String(path.dropFirst(Self.root.count)) : nil
+        }
+        guard !keptPaths.isEmpty else { return Int(total) }
+        var onLineKept = 0
+        if let stmt = try? prepare("SELECT 1 FROM item WHERE path = ? AND ttl IS NULL") {
+            defer { sqlite3_finalize(stmt) }
+            for path in keptPaths {
+                sqlite3_reset(stmt)
+                sqlite3_clear_bindings(stmt)
+                bind(stmt, 1, path)
+                if sqlite3_step(stmt) == SQLITE_ROW { onLineKept += 1 }
+            }
+        }
+        return max(0, Int(total) - onLineKept)
+    }
+
     /// The words kept for every item kept for good, by absolute path: how the
     /// basket list tells a link from a note without reading a file (T-047).
     func keptWords() -> [String: String] {
@@ -472,7 +493,8 @@ final class History {
     /// Missing files are left to the same cleanup paths as before.
     func unreadImages() -> [URL] {
         let paths = (try? strings("""
-            SELECT path FROM item WHERE ocr_modified IS NULL
+            SELECT path FROM item
+            WHERE ocr_modified IS NULL AND path NOT LIKE 'Notes/%' AND path NOT LIKE 'Files/%'
             ORDER BY used DESC, id DESC
             """, bind: { _ in })) ?? []
         return paths.map(absoluteURL).filter { !isText($0) && !isFileList($0) && !isFile($0) && !isRecording($0) }

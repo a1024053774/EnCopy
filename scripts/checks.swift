@@ -488,6 +488,23 @@ final class OpenGate: @unchecked Sendable {
         try checkWhatsNew()
         try checkFastCopies()
         try checkWhatsNewWindows()
+        try checkWhatsNew047()
+    }
+
+    /// 0.4.7 tells returning users about the OCR, speed, power and TIFF fixes
+    /// once on launch after updating from an earlier version.
+    func checkWhatsNew047() throws {
+        let name = "local.encopy.checks.whatsnew-047"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        defer { d.removePersistentDomain(forName: name) }
+        d.set("0.4.6", forKey: WhatsNew.seenKey)
+        let news = WhatsNew.onLaunch(current: "0.4.7", defaults: d)
+        try check(news?.theme == nil && news?.link == nil && news?.points.count == 4
+                  && news?.points.allSatisfy({ !$0.isEmpty }) == true,
+                  "Updating to 0.4.7 shows its four highlights once")
+        try check(WhatsNew.onLaunch(current: "0.4.7", defaults: d) == nil,
+                  "0.4.7 news is shown once")
     }
 
     /// 0.4.6 tells Mac users about EnCopy for Windows once, after the update,
@@ -1277,8 +1294,9 @@ final class OpenGate: @unchecked Sendable {
         try check(before == 2 && history.count == 0, "A batch remove forgets every row")
     }
 
-    /// T-112: unchanged basket rows are reused; every successful history
-    /// write makes that reuse stale.
+    /// T-112: counting the basket does not build the basket list cache;
+    /// opening the basket caches unchanged rows and every history write makes
+    /// that reuse stale.
     func checkBasketCache() throws {
         UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
         let history = History(file: root.appendingPathComponent("cache.sqlite"))
@@ -1287,18 +1305,32 @@ final class OpenGate: @unchecked Sendable {
         try Data("hello cache".utf8).write(to: note)
         history.record(note, text: "hello cache")
         cached.countBasket()
+        try check(cached.basketCount == 1 && cached.basketCacheRevision == nil,
+                  "Counting the basket does not eagerly build the basket list cache")
+        cached.openBasket()
         guard let first = cached.basketCacheRevision else { throw CheckFailed(message: "The basket cache did not load") }
-        cached.countBasket()
+        cached.closeBasket()
+        cached.openBasket()
         try check(cached.basketCacheRevision == first, "Unchanged basket rows are reused")
         let added = NoteFolder.url.appendingPathComponent("cache note 2.txt")
         try Data("hello cache again".utf8).write(to: added)
         history.record(added, text: "hello cache again")
+        cached.closeBasket()
         cached.countBasket()
+        try check(cached.basketCount == 2 && cached.basketCacheRevision == first,
+                  "Counting after a new copy stays fast without rebuilding the basket cache")
+        cached.openBasket()
         try check(cached.basketCacheRevision != first, "A new copy invalidates reused basket rows")
         let second = cached.basketCacheRevision
         history.remove(note)
-        cached.countBasket()
-        try check(cached.basketCacheRevision != second, "Forgetting a row invalidates reused basket rows")
+        cached.closeBasket()
+        cached.openBasket()
+        try check(cached.basketCacheRevision != second && cached.basketCount == 1,
+                  "Forgetting a row invalidates reused basket rows")
+        cached.closeBasket()
+        try check(!NoteFolder.contains(URL(fileURLWithPath: NoteFolder.root + ".."))
+                  && !NoteFolder.contains(URL(fileURLWithPath: NoteFolder.root + ".")),
+                  "NoteFolder fast path rejects parent and current directory entries")
     }
 
 
@@ -1434,6 +1466,8 @@ final class OpenGate: @unchecked Sendable {
 
         let speaker = ImageTextProcess(executable: URL(fileURLWithPath: "/bin/sh"), arguments: { _ in ["-c", "printf 'ok:Y2hpbGQgd29yZHM=\\n'"] })
         try check(speaker.recognize(first) == "child words", "A child process prints one picture's words back")
+        let noisySpeaker = ImageTextProcess(executable: URL(fileURLWithPath: "/bin/sh"), arguments: { _ in ["-c", "printf 'notice\\nok:Y2hpbGQgd29yZHM=\\n'"] })
+        try check(noisySpeaker.recognize(first) == "child words", "A child process output ignores lines printed before ok:")
 
         let sleeper = ImageTextProcess(executable: URL(fileURLWithPath: "/bin/sh"), arguments: { _ in ["-c", "exec sleep 30"] })
         let supervised = SearchIndex(recognitionTimeout: 0.2, firstRecognitionTimeout: 0.2,
@@ -1543,6 +1577,64 @@ final class OpenGate: @unchecked Sendable {
         pump(0.4)
         try check(againCalls.count == 0 && reopenedHistory.unreadImages().isEmpty,
                   "Starting again does not read pictures already marked as read")
+
+        // Live screenshots jump ahead of queued history backfill, backfill
+        // does not bloat SearchIndex entries, and stop() halts queued work.
+        let bf1 = try png("Backfill 1.png", in: Inbox.folder)
+        let bf2 = try png("Backfill 2.png", in: Inbox.folder)
+        let bf3 = try png("Backfill 3.png", in: Inbox.folder)
+        let fresh = try png("Fresh live.png", in: Inbox.folder)
+        let prioLock = NSLock()
+        var prioOrder: [String] = []
+        let prioGate = DispatchSemaphore(value: 0)
+        let prioReader = SearchIndex(recognitionTimeout: 2, firstRecognitionTimeout: 2, recognizeImage: { url in
+            prioLock.lock(); prioOrder.append(url.lastPathComponent); prioLock.unlock()
+            if url == bf1 { _ = prioGate.wait(timeout: .now() + 2) }
+            return "prio " + url.lastPathComponent
+        }, cancelRecognition: {})
+        prioReader.readAgain(bf1)
+        prioReader.readAgain(bf2)
+        prioReader.readAgain(bf3)
+        for _ in 0..<40 {
+            prioLock.lock(); let started = !prioOrder.isEmpty; prioLock.unlock()
+            if started { break }
+            pump(0.02)
+        }
+        prioReader.update([fresh])
+        prioGate.signal()
+        for _ in 0..<100 {
+            prioLock.lock(); let count = prioOrder.count; prioLock.unlock()
+            if count == 4 { break }
+            pump(0.02)
+        }
+        pump(0.05)
+        prioLock.lock(); let finalPrioOrder = prioOrder; prioLock.unlock()
+        try check(finalPrioOrder == [bf1.lastPathComponent, fresh.lastPathComponent, bf2.lastPathComponent, bf3.lastPathComponent],
+                  "A new screenshot on the line is recognized ahead of queued history backfill")
+        try check(!prioReader.matches(bf2, SearchIndex.words("prio")) && prioReader.matches(fresh, SearchIndex.words("prio")),
+                  "Off-line history backfill does not add entries to SearchIndex")
+
+        let stop1 = try png("Stop 1.png", in: Inbox.folder)
+        let stop2 = try png("Stop 2.png", in: Inbox.folder)
+        let stopGate = DispatchSemaphore(value: 0)
+        var stopCalls: [String] = []
+        let stopReader = SearchIndex(recognitionTimeout: 2, firstRecognitionTimeout: 2, recognizeImage: { url in
+            prioLock.lock(); stopCalls.append(url.lastPathComponent); prioLock.unlock()
+            if url == stop1 { _ = stopGate.wait(timeout: .now() + 2) }
+            return "stopped"
+        }, cancelRecognition: { stopGate.signal() })
+        stopReader.readAgain(stop1)
+        stopReader.readAgain(stop2)
+        for _ in 0..<40 {
+            prioLock.lock(); let started = !stopCalls.isEmpty; prioLock.unlock()
+            if started { break }
+            pump(0.02)
+        }
+        stopReader.stop()
+        pump(0.25)
+        prioLock.lock(); let finalStopCalls = stopCalls; prioLock.unlock()
+        try check(finalStopCalls == [stop1.lastPathComponent],
+                  "Stopping recognition prevents queued pictures from starting during quit")
     }
 
     /// T-117: the first real Vision read after launch gets the cold-start

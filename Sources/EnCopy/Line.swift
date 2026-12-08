@@ -325,7 +325,12 @@ final class Line: ObservableObject {
 
     /// Counted when the line comes down; the list itself is read when it opens.
     func countBasket() {
-        basketCount = basketSnapshot().rows.count
+        let onLine = onLinePaths
+        if let cache = basketCache, cache.revision == history.revision, cache.onLine == onLine {
+            basketCount = cache.rows.count
+            return
+        }
+        basketCount = history.countKept(excluding: onLine)
     }
 
     /// The group title for when something was last used: today, yesterday,

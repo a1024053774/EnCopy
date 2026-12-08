@@ -11,8 +11,11 @@ enum NoteFolder {
     static let root = url.standardizedFileURL.path + "/"
     static func contains(_ url: URL) -> Bool {
         let p = url.path
-        if p.hasPrefix(root), !p.contains("/../"), !p.contains("/./"), !p.contains("//") { return !p.dropFirst(root.count).contains("/") }
-        return url.deletingLastPathComponent().standardizedFileURL.path == Self.url.standardizedFileURL.path
+        if p.hasPrefix(root), !p.contains("/../"), !p.contains("/./"), !p.contains("//") {
+            let rest = p.dropFirst(root.count)
+            if !rest.isEmpty, rest != ".", rest != ".." { return !rest.contains("/") }
+        }
+        return url.standardizedFileURL.deletingLastPathComponent().path == Self.url.standardizedFileURL.path
     }
 
     /// Whether a file from elsewhere, such as Finder, can hang as a note.
