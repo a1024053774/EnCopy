@@ -342,15 +342,15 @@ final class Line: ObservableObject {
         basketCount = history.countKept(excluding: onLine)
     }
 
-    /// The group title for when something was last used: today, yesterday,
-    /// the rest of the past week, then each month.
-    func basketTitle(_ used: Date, now: Date = Date()) -> String {
-        let start = Calendar.current.startOfDay(for: now)
+    /// The group title for when something was last used, with the start of
+    /// the grouping day already known: today, yesterday, the rest of the past
+    /// week, then each month.
+    static func basketTitle(_ used: Date, startOfDay start: Date, monthTitle: (Date) -> String) -> String {
         let day: TimeInterval = 86400
         if used >= start { return L("Today") }
         if used >= start.addingTimeInterval(-day) { return L("Yesterday") }
         if used >= start.addingTimeInterval(-7 * day) { return L("This week") }
-        return Self.monthFormatter.string(from: used)
+        return monthTitle(used)
     }
 
     private static let monthFormatter: DateFormatter = {
@@ -410,8 +410,18 @@ final class Line: ObservableObject {
         var groups: [BasketGroup] = lineRows.isEmpty ? [] : [BasketGroup(title: L("On the line"), rows: lineRows)]
         var title: String?
         var run: [BasketRow] = []
+        let start = Calendar.current.startOfDay(for: now)
+        var monthTitles: [Int: String] = [:]
+        let monthTitle = { (date: Date) -> String in
+            let parts = Calendar.current.dateComponents([.year, .month], from: date)
+            let key = (parts.year ?? 0) * 100 + (parts.month ?? 0)
+            if let known = monthTitles[key] { return known }
+            let made = Self.monthFormatter.string(from: date)
+            monthTitles[key] = made
+            return made
+        }
         for row in rows {
-            let t = basketTitle(row.used, now: now)
+            let t = Self.basketTitle(row.used, startOfDay: start, monthTitle: monthTitle)
             if t != title, let done = title { groups.append(BasketGroup(title: done, rows: run)); run = [] }
             title = t
             run.append(row)

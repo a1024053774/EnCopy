@@ -433,6 +433,7 @@ final class OpenGate: @unchecked Sendable {
         try checkProgressiveBasket()
         try checkProgressiveBasketSearch()
         try checkProgressiveLongSearch()
+        try checkBasketTitleDateMath()
         try checkBatchRemove()
         try checkRetention()
         try checkCleanup()
@@ -1519,6 +1520,22 @@ final class OpenGate: @unchecked Sendable {
         pump(0.5)
         try check(closed.basketGroups.isEmpty && !closed.basketFilling,
                   "Closing before a long-search fill finishes keeps the basket closed and empty")
+    }
+
+    /// T-124: the shared day-start form of basket grouping keeps the same
+    /// boundaries as the per-row form it replaces.
+    func checkBasketTitleDateMath() throws {
+        let start = Calendar.current.startOfDay(for: Date())
+        let day: TimeInterval = 86400
+        let month = { (_: Date) in "a month" }
+        try check(Line.basketTitle(start, startOfDay: start, monthTitle: month) == L("Today"),
+                  "A row at the start of today is grouped as today")
+        try check(Line.basketTitle(start.addingTimeInterval(-1), startOfDay: start, monthTitle: month) == L("Yesterday"),
+                  "A row one second before today is grouped as yesterday")
+        try check(Line.basketTitle(start.addingTimeInterval(-6 * day), startOfDay: start, monthTitle: month) == L("This week"),
+                  "A row six days back is grouped as this week")
+        try check(Line.basketTitle(start.addingTimeInterval(-8 * day), startOfDay: start, monthTitle: month) == "a month",
+                  "A row older than a week uses the month title it is given")
     }
 
     /// T-118: when OCR arrives while the line is down and a search is
