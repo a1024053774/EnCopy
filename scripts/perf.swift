@@ -163,8 +163,14 @@ func randomPNG(_ width: Int, _ height: Int) throws -> Data {
                 let f = h.search(w, onLine: [], limit: 12); dump.append("search \(q) \(f.basketTotal) " + f.basket.map(\.path).joined(separator: "|"))
                 row("search \(q)") { _ = h.search(w, onLine: [], limit: 12) }
             }
-            row("open basket list", 5) { line.openBasket(); line.closeBasket() }
+            row("open basket first screen", 5) { line.openBasket(); line.closeBasket() }
+            row("open basket list complete", 5) {
+                line.openBasket()
+                while line.basketFilling { pump(0.01) }
+                line.closeBasket()
+            }
             line.openBasket()
+            while line.basketFilling { pump(0.01) }
             for q in ["a", "发票", "performance"] { row("type in basket \(q)", 5) { line.query = q }; dump.append("basket \(q) \(line.basketMatchCount) \(line.basketCount) \(line.basketKindCounts.map { "\($0)" }.sorted()) " + line.basketRows.map(\.url.path).joined(separator: "\n")) }
             line.query = ""; line.closeBasket()
             var f = CleanupFilter(); f.olderThanDays = 30
