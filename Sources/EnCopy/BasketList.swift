@@ -374,7 +374,7 @@ struct BasketKindChips: View {
             HStack(spacing: 5) {
                 if kind != nil { Circle().fill(color).frame(width: 6, height: 6) }
                 Text(title).font(.system(size: 11.5, weight: .semibold))
-                Text("\(count)").font(.system(size: 11, weight: .medium).monospacedDigit())
+                Text(line.basketFilling ? "…" : "\(count)").font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(on ? Color.white.opacity(0.85) : Color.secondary)
             }
             .foregroundStyle(on ? Color.white : Color.primary)

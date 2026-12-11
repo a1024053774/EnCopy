@@ -430,6 +430,7 @@ final class OpenGate: @unchecked Sendable {
         try checkLargeTIFF()
         try checkHiddenMouseSkip()
         try checkBasketCache()
+        try checkProgressiveBasket()
         try checkBatchRemove()
         try checkRetention()
         try checkCleanup()
@@ -1333,6 +1334,68 @@ final class OpenGate: @unchecked Sendable {
                   "NoteFolder fast path rejects parent and current directory entries")
     }
 
+
+    /// T-121: a long basket shows its first screen before the rest is
+    /// assembled; a stale completion never writes back after typing, Tab or close.
+    func checkProgressiveBasket() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        try FileManager.default.createDirectory(at: NoteFolder.url, withIntermediateDirectories: true)
+
+        func fixture(_ label: String) throws -> (Line, [URL]) {
+            let history = History(file: root.appendingPathComponent(label + ".sqlite"))
+            var urls: [URL] = []
+            let base = Date()
+            for index in 0..<600 {
+                let url = NoteFolder.url.appendingPathComponent("\(label) \(String(format: "%03d", index)).txt")
+                let text = "progressive basket \(label) \(index)"
+                try Data(text.utf8).write(to: url)
+                history.record(url, text: text)
+                history.setUsed(url, base.addingTimeInterval(TimeInterval(index)))
+                urls.append(url)
+            }
+            return (Line(pasteboard: pasteboard, desktop: root, history: history), urls)
+        }
+
+        func finishFilling(_ line: Line) {
+            for _ in 0..<160 where line.basketFilling { pump(0.05) }
+        }
+
+        let (line, urls) = try fixture("progressive-main")
+        line.openBasket()
+        try check(line.basketFilling, "A long basket starts filling beyond its first screen")
+        try check(line.basketRows.count >= 12 && line.basketRows.count < urls.count,
+                  "The first basket screen is a batch, not the whole long list")
+        try check(line.basketRows.first?.url == urls.last, "The first batch starts with the newest basket item")
+        finishFilling(line)
+        try check(!line.basketFilling && line.basketRows.count == urls.count,
+                  "The rest of the long basket fills in afterwards")
+        try check(line.basketMatchCount == urls.count && line.basketKindCounts[.text] == urls.count,
+                  "The filled basket's total and kind counts are exact")
+        try check(line.basketRows.first?.url == urls.last, "Filling keeps the newest basket item first")
+
+        let (typing, _) = try fixture("progressive-typing")
+        typing.openBasket()
+        typing.query = "zz-no-such-progressive-word"
+        finishFilling(typing)
+        pump(0.2)
+        try check(typing.basketRows.isEmpty && typing.basketMatchCount == 0,
+                  "Typing before the fill finishes keeps the newer empty search answer")
+
+        let (tabbed, _) = try fixture("progressive-tab")
+        tabbed.openBasket()
+        tabbed.kindFilter = .link
+        finishFilling(tabbed)
+        pump(0.2)
+        try check(tabbed.basketRows.isEmpty && tabbed.basketKindCounts[.text] == 600,
+                  "Tab before the fill finishes keeps the newer narrowed list and exact counts")
+
+        let (closed, _) = try fixture("progressive-close")
+        closed.openBasket()
+        closed.closeBasket()
+        pump(0.5)
+        try check(closed.basketGroups.isEmpty && !closed.basketFilling,
+                  "Closing before the fill finishes keeps the basket closed and empty")
+    }
 
     /// T-118: when OCR arrives while the line is down and a search is
     /// underway, the visible search results and an open basket list both
@@ -3148,9 +3211,13 @@ final class OpenGate: @unchecked Sendable {
         let keys = Line(pasteboard: pasteboard, desktop: root, history: history)
         keys.maxItems = 1; keys.visibleCount = 8; keys.revealed = true
         let now = Date(), day: TimeInterval = 86400, start = Calendar.current.startOfDay(for: now)
+        // The two month rows must share one month even when the check runs
+        // near a month boundary; the navigation assertion expects the newer
+        // one's group to be the last group.
+        let monthStart = Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: start.addingTimeInterval(-40 * day)))!
         let ages: [(String, Date)] = [("t1", now.addingTimeInterval(-60)), ("t2", now.addingTimeInterval(-120)),
                                       ("y1", start.addingTimeInterval(-day / 3)), ("y2", start.addingTimeInterval(-day / 2)),
-                                      ("m1", start.addingTimeInterval(-40 * day))]
+                                      ("m1", monthStart.addingTimeInterval(2 * day))]
         var urls: [String: URL] = [:]
         for (name, _) in ages { urls[name] = try adoptedNote("keys-\(name)", "keys words \(name)"); _ = keys.hang(urls[name]!, quietly: true) }
         let link = try adoptedNote("keys-link", "https://example.com/keys")
@@ -3159,7 +3226,7 @@ final class OpenGate: @unchecked Sendable {
         _ = keys.hang(hanging, quietly: true)
         pump(0.7); keys.closeGaps()
         for (name, date) in ages { history.setUsed(urls[name]!, date) }
-        history.setUsed(link, start.addingTimeInterval(-41 * day))
+        history.setUsed(link, monthStart.addingTimeInterval(day))
         keys.maxItems = 3
         let bar = SearchBar(line: keys)
         bar.onVertical = { keys.verticalArrow($0) }

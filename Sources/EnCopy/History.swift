@@ -80,6 +80,14 @@ final class History {
                     """, bind: { _ in })
             }
         }
+        // Recency is how the basket and every search show rows; one index
+        // lets SQLite read the newest rows first instead of sorting them all.
+        let indexes = (try? strings("SELECT name FROM sqlite_master WHERE type = 'index'", bind: { _ in })) ?? []
+        if !indexes.contains("item_used") {
+            attempt("add used index") {
+                try run("CREATE INDEX item_used ON item(used DESC, id DESC)", bind: { _ in })
+            }
+        }
     }
 
     deinit { sqlite3_close(db) }
@@ -269,6 +277,32 @@ final class History {
     func kept() -> [Kept] {
         guard let stmt = try? prepare("SELECT path, used, shrunk, app FROM item WHERE ttl IS NULL") else { return [] }
         defer { sqlite3_finalize(stmt) }
+        var out: [Kept] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let path = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }) else { continue }
+            let app = sqlite3_column_text(stmt, 3).map { String(cString: $0) }
+            out.append(Kept(path: Self.root + path, url: absoluteURL(path), used: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1)),
+                            shrunk: sqlite3_column_int(stmt, 2) != 0, app: app))
+        }
+        return out
+    }
+
+    /// The newest kept items off the line, without reading every row. The
+    /// `item_used` index makes this a first-page query rather than a full
+    /// sort of the history.
+    func keptFirst(limit: Int, excluding onLine: Set<String>) -> [Kept] {
+        let keptPaths = onLine.compactMap { path -> String? in
+            path.hasPrefix(Self.root) ? String(path.dropFirst(Self.root.count)) : nil
+        }
+        var sql = "SELECT path, used, shrunk, app FROM item WHERE ttl IS NULL"
+        if !keptPaths.isEmpty {
+            sql += " AND path NOT IN (" + keptPaths.map { _ in "?" }.joined(separator: ",") + ")"
+        }
+        sql += " ORDER BY used DESC, id DESC LIMIT ?"
+        guard let stmt = try? prepare(sql) else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        for (index, path) in keptPaths.enumerated() { bind(stmt, Int32(index + 1), path) }
+        bind(stmt, Int32(keptPaths.count + 1), Int64(limit))
         var out: [Kept] = []
         while sqlite3_step(stmt) == SQLITE_ROW {
             guard let path = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }) else { continue }

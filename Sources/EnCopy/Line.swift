@@ -258,6 +258,14 @@ final class Line: ObservableObject {
     @Published private(set) var basketKindCounts: [Kind: Int] = [:]
     /// All of them, the 「全部」 chip's count.
     @Published private(set) var basketMatchCount = 0
+    /// A long list has shown its first rows and is assembling the rest.
+    /// While this is true its kind counts are not final yet.
+    @Published private(set) var basketFilling = false
+    private var basketFillGeneration = 0
+    /// Small lists keep the old synchronous behaviour; beyond this the first
+    /// screen is enough to show while the rest is assembled.
+    static let progressiveBasketThreshold = 500
+    static let basketFirstPageCount = 120
     /// The handle at the end of the line was clicked: the list opens.
     var onOpenBasket: () -> Void = {}
     /// The handle's place among the line's click targets.
@@ -271,7 +279,7 @@ final class Line: ObservableObject {
     func basketAuditForCheck(resetCache: Bool, now: Date = Date()) -> String {
         let before = basketCache
         if resetCache { basketCache = nil }
-        loadBasket(now: now)
+        loadBasket(now: now, forceComplete: true)
         let groups = basketGroups.map { group in
             group.title + "=" + group.rows.map { row in
                 [row.url.standardizedFileURL.path, String(row.used.timeIntervalSince1970), row.app ?? "-"].joined(separator: "|")
@@ -316,6 +324,7 @@ final class Line: ObservableObject {
     func closeBasket() {
         guard basketOpen else { return }
         basketOpen = false
+        invalidateBasketFill()
         basketGroups = []
         basketPick = nil
         basketExpanded = nil
@@ -384,10 +393,82 @@ final class Line: ObservableObject {
         return cache
     }
 
+    /// Ends whatever completion was waiting and gives the next one a new
+    /// generation. A completion may only write while its generation is still
+    /// the line's, so an older full list cannot overwrite a newer search or a
+    /// closed list.
+    @discardableResult
+    private func invalidateBasketFill() -> Int {
+        basketFillGeneration += 1
+        basketFilling = false
+        return basketFillGeneration
+    }
+
+    /// Rows grouped as the list shows them: what hangs first when searching,
+    /// then the basket newest first in day and month groups.
+    private func makeBasketGroups(rows: [BasketRow], lineRows: [BasketRow], now: Date) -> [BasketGroup] {
+        var groups: [BasketGroup] = lineRows.isEmpty ? [] : [BasketGroup(title: L("On the line"), rows: lineRows)]
+        var title: String?
+        var run: [BasketRow] = []
+        for row in rows {
+            let t = basketTitle(row.used, now: now)
+            if t != title, let done = title { groups.append(BasketGroup(title: done, rows: run)); run = [] }
+            title = t
+            run.append(row)
+        }
+        if let done = title { groups.append(BasketGroup(title: done, rows: run)) }
+        return groups
+    }
+
+    /// The first screen of a long, unsearched list. It is intentionally a
+    /// small page: the rest arrives after the panel has had a chance to draw.
+    private func loadBasketFirstPage(now: Date) {
+        let onLine = onLinePaths
+        let fetch = Self.basketFirstPageCount + 32
+        let rows = history.keptFirst(limit: fetch, excluding: onLine)
+            .filter { access($0.url.path, F_OK) == 0 }
+            .prefix(Self.basketFirstPageCount)
+            .map { BasketRow(url: $0.url, used: $0.used, app: $0.app) }
+        basketGroups = makeBasketGroups(rows: rows, lineRows: [], now: now)
+        basketCount = history.countKept(excluding: onLine)
+        basketMatchCount = basketCount
+        basketKindCounts = [:]
+        basketPick = rows.first?.url
+        basketFilling = true
+    }
+
+    /// Finishes a first-page load after one paint. The generation check is
+    /// the linearizability boundary: only the newest state may write the full
+    /// list, and a closed or changed list cannot be resurrected by old work.
+    private func scheduleBasketFill(_ generation: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+            guard let self, self.basketOpen, generation == self.basketFillGeneration else { return }
+            self.loadBasketComplete(now: Date())
+            guard generation == self.basketFillGeneration else { return }
+            self.basketFilling = false
+        }
+    }
+
     /// Reads the list: every kept thing not on the line whose file is still
     /// there, or, with words typed, what the history finds for them, however
     /// far back, after what matches on the line (T-084). Tab's kind narrows both.
-    private func loadBasket(now: Date = Date()) {
+    /// A long unsearched list first shows one small page; everything else is
+    /// still completed by the same synchronous path a moment later.
+    private func loadBasket(now: Date = Date(), forceComplete: Bool = false) {
+        let generation = invalidateBasketFill()
+        let words = SearchIndex.words(query)
+        if !forceComplete, words.isEmpty, kindFilter == nil,
+           history.countKept(excluding: onLinePaths) > Self.progressiveBasketThreshold {
+            loadBasketFirstPage(now: now)
+            scheduleBasketFill(generation)
+            return
+        }
+        loadBasketComplete(now: now)
+    }
+
+    /// The complete list, exactly as before: every kept thing not on the line
+    /// whose file is still there, or everything the typed words find.
+    private func loadBasketComplete(now: Date) {
         let cache = basketSnapshot()
         let words = SearchIndex.words(query)
         var rows: [BasketRow]
@@ -430,17 +511,7 @@ final class Line: ObservableObject {
             rows = rows.filter { kinds[$0.url] == want }
             lineRows = lineRows.filter { kinds[$0.url] == want }
         }
-        var groups: [BasketGroup] = lineRows.isEmpty ? [] : [BasketGroup(title: L("On the line"), rows: lineRows)]
-        var title: String?
-        var run: [BasketRow] = []
-        for row in rows {
-            let t = basketTitle(row.used, now: now)
-            if t != title, let done = title { groups.append(BasketGroup(title: done, rows: run)); run = [] }
-            title = t
-            run.append(row)
-        }
-        if let done = title { groups.append(BasketGroup(title: done, rows: run)) }
-        basketGroups = groups
+        basketGroups = makeBasketGroups(rows: rows, lineRows: lineRows, now: now)
         basketCount = cache.rows.count
         if !basketRows.contains(where: { $0.url == basketPick }) { basketPick = basketRows.first?.url }
     }
