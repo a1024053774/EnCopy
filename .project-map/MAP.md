@@ -17,7 +17,7 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 - 最新发布 0.4.7（[发布页](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.7)，2026-12-07）：识图迁入独立子进程并配冷/热超时，卡住不再挡住后面的图，旧图后台串行补识别且让位给新截图，访达图/视频先按名字索引；长历史下放下绳子、搜索、打开篮子和批量清理全面提速；收起时圣诞灯停绘并跳过静止鼠标轮询；支持像素上限内的大 TIFF（[T-107](tickets/T-107-ocr-process.md)–[T-120](tickets/T-120-release-prep.md)）。0.4.6（2026-12-01）修复半秒内连续两次复制（[T-020](tickets/T-020-fast-copies.md)）并在「新东西」小窗公告 Windows 版预发布 [v0.4.5-windows](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows)（自带 .NET，功能对齐 Mac 0.4.5）。0.4.5（2026-11-29）带来绳子左右滑看篮子、篮子列表搜绳上、绳子打开时的快捷键、再打开一次弹设置。0.4.4（2026-11-26）带来圣诞季主题和「新东西」小窗。0.4.2 是第一个带应用内更新的版本（[T-053](tickets/T-053-in-app-update.md)）。
 - Windows 版边界：全部源码与脚本放在 `windows/`（脚本在 `windows/scripts/`），Mac 版 `Sources/`、`Package.swift`、`scripts/` 和 `docs/index.html` 一律不动；Windows 包 `EnCopy-windows-x64.zip` 绝不单独占 GitHub `releases/latest`，以免破坏 Mac 版对 `EnCopy.dmg` 的自动更新。
 - 上游每个文件怎么处理、在哪一步动：[改造清单](specs/tendedero-fork-map.md)（2026-11-22 记录）。
-- Mac 感知性能：[T-121 篮子列表先出首屏，其余后台补齐](tickets/T-121-progressive-basket.md)。
+- Mac 感知性能：[T-121 篮子列表先出首屏，其余后台补齐](tickets/T-121-progressive-basket.md)；[T-122 篮子搜索先出首屏，总数后台补齐](tickets/T-122-progressive-search.md)。
 
 ## Decisions so far
 
