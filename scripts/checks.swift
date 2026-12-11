@@ -431,6 +431,7 @@ final class OpenGate: @unchecked Sendable {
         try checkHiddenMouseSkip()
         try checkBasketCache()
         try checkProgressiveBasket()
+        try checkProgressiveBasketSearch()
         try checkBatchRemove()
         try checkRetention()
         try checkCleanup()
@@ -1395,6 +1396,65 @@ final class OpenGate: @unchecked Sendable {
         pump(0.5)
         try check(closed.basketGroups.isEmpty && !closed.basketFilling,
                   "Closing before the fill finishes keeps the basket closed and empty")
+    }
+
+    /// T-122: typing a short word in a long basket shows a matching first
+    /// screen before the exact total; stale completions never write back.
+    func checkProgressiveBasketSearch() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        try FileManager.default.createDirectory(at: NoteFolder.url, withIntermediateDirectories: true)
+
+        func fixture(_ label: String) throws -> (Line, [URL]) {
+            let history = History(file: root.appendingPathComponent(label + ".sqlite"))
+            var urls: [URL] = []
+            let base = Date()
+            for index in 0..<600 {
+                let url = NoteFolder.url.appendingPathComponent("\(label) \(String(format: "%03d", index)).txt")
+                let text = "progressive basket \(label) \(index)"
+                try Data(text.utf8).write(to: url)
+                history.record(url, text: text)
+                history.setUsed(url, base.addingTimeInterval(TimeInterval(index)))
+                urls.append(url)
+            }
+            return (Line(pasteboard: pasteboard, desktop: root, history: history), urls)
+        }
+
+        func finishFilling(_ line: Line) {
+            for _ in 0..<160 where line.basketFilling { pump(0.05) }
+        }
+
+        let (line, urls) = try fixture("search-progressive-main")
+        line.openBasket()
+        finishFilling(line)
+        line.query = "a"
+        try check(line.basketFilling, "A short search in a long basket starts filling beyond its first screen")
+        try check(line.basketRows.count >= 12 && line.basketRows.count < urls.count,
+                  "The first search screen is a batch, not every match")
+        try check(line.basketRows.first?.url == urls.last, "The first search batch starts with the newest match")
+        finishFilling(line)
+        try check(!line.basketFilling && line.basketRows.count == urls.count,
+                  "The rest of the search matches fill in afterwards")
+        try check(line.basketMatchCount == urls.count && line.basketKindCounts[.text] == urls.count,
+                  "The filled search total and kind counts are exact")
+
+        let (typing, _) = try fixture("search-progressive-typing")
+        typing.openBasket()
+        finishFilling(typing)
+        typing.query = "a"
+        typing.query = "a zz"
+        finishFilling(typing)
+        pump(0.2)
+        try check(typing.basketRows.isEmpty && typing.basketMatchCount == 0,
+                  "Typing again before the fill finishes keeps the newer empty search answer")
+
+        let (closed, _) = try fixture("search-progressive-close")
+        closed.openBasket()
+        finishFilling(closed)
+        closed.query = "a"
+        closed.closeBasket()
+        pump(0.5)
+        try check(closed.basketGroups.isEmpty && !closed.basketFilling,
+                  "Closing before a search fill finishes keeps the basket closed and empty")
     }
 
     /// T-118: when OCR arrives while the line is down and a search is

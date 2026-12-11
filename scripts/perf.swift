@@ -171,7 +171,16 @@ func randomPNG(_ width: Int, _ height: Int) throws -> Data {
             }
             line.openBasket()
             while line.basketFilling { pump(0.01) }
-            for q in ["a", "发票", "performance"] { row("type in basket \(q)", 5) { line.query = q }; dump.append("basket \(q) \(line.basketMatchCount) \(line.basketCount) \(line.basketKindCounts.map { "\($0)" }.sorted()) " + line.basketRows.map(\.url.path).joined(separator: "\n")) }
+            for q in ["a", "发票", "performance"] {
+                row("type in basket \(q) first screen", 5) { line.query = q }
+                row("type in basket \(q) complete", 5) {
+                    line.query = q
+                    while line.basketFilling { pump(0.01) }
+                }
+                line.query = q
+                while line.basketFilling { pump(0.01) }
+                dump.append("basket \(q) \(line.basketMatchCount) \(line.basketCount) \(line.basketKindCounts.map { "\($0)" }.sorted()) " + line.basketRows.map(\.url.path).joined(separator: "\n"))
+            }
             line.query = ""; line.closeBasket()
             var f = CleanupFilter(); f.olderThanDays = 30
             row("cleanup preview, >30 days", 5) { _ = f.candidates(history: h, onLine: [], isKeptImage: { _ in false }) }

@@ -273,6 +273,79 @@ final class History {
         let app: String?
     }
 
+    /// One short-word search match with the metadata a first screen needs.
+    struct SearchHit {
+        let url: URL
+        let used: Date
+        let app: String?
+        let text: String
+    }
+
+    /// The first page of a short-word search, newest first. Scanning the
+    /// recency index and stopping after `limit` matches avoids reading and
+    /// ordering every match; long words stay on the FTS path in `search`.
+    /// Returns nil when any word is long, so callers keep the exact old path.
+    func searchFirst(_ words: [String], excluding onLine: Set<String>, limit: Int) -> [SearchHit]? {
+        guard !words.isEmpty, words.allSatisfy({ $0.unicodeScalars.count < 3 }) else { return nil }
+        let keptPaths = onLine.compactMap { path -> String? in
+            path.hasPrefix(Self.root) ? String(path.dropFirst(Self.root.count)) : nil
+        }
+        var conditions = ["item.ttl IS NULL"]
+        if !keptPaths.isEmpty {
+            conditions.append("item.path NOT IN (" + keptPaths.map { _ in "?" }.joined(separator: ",") + ")")
+        }
+        conditions += words.map { _ in "instr(item_text.text, ?) > 0" }
+        let sql = """
+            SELECT item.path, item.used, item.app, item_text.text
+            FROM item CROSS JOIN item_text
+            WHERE item.id = item_text.rowid AND \(conditions.joined(separator: " AND "))
+            ORDER BY item.used DESC, item.id DESC LIMIT ?
+            """
+        guard let stmt = try? prepare(sql) else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        var parameter: Int32 = 1
+        for path in keptPaths { bind(stmt, parameter, path); parameter += 1 }
+        for word in words { bind(stmt, parameter, word); parameter += 1 }
+        bind(stmt, parameter, Int64(limit))
+        var out: [SearchHit] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let path = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }) else { continue }
+            out.append(SearchHit(url: absoluteURL(path),
+                                 used: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1)),
+                                 app: sqlite3_column_text(stmt, 2).map { String(cString: $0) },
+                                 text: sqlite3_column_text(stmt, 3).map { String(cString: $0) } ?? ""))
+        }
+        return out
+    }
+
+    /// Which of these few line URLs match a short-word search, using the
+    /// same SQLite text test as the basket page. Returning the caller's URLs
+    /// keeps URL identity exactly as the full search does.
+    func matchingHistoryItems(_ words: [String], among urls: [URL]) -> Set<URL>? {
+        guard !words.isEmpty, words.allSatisfy({ $0.unicodeScalars.count < 3 }) else { return nil }
+        let byPath = Dictionary(urls.map { ($0.standardizedFileURL.path, $0) }, uniquingKeysWith: { first, _ in first })
+        let paths = urls.compactMap { relativePath($0) }
+        guard !paths.isEmpty else { return [] }
+        var conditions = ["item.path IN (" + paths.map { _ in "?" }.joined(separator: ",") + ")"]
+        conditions += words.map { _ in "instr(item_text.text, ?) > 0" }
+        let sql = """
+            SELECT item.path FROM item CROSS JOIN item_text
+            WHERE item.id = item_text.rowid AND \(conditions.joined(separator: " AND "))
+            """
+        guard let stmt = try? prepare(sql) else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        var parameter: Int32 = 1
+        for path in paths { bind(stmt, parameter, path); parameter += 1 }
+        for word in words { bind(stmt, parameter, word); parameter += 1 }
+        var out: Set<URL> = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let path = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }),
+                  let url = byPath[Self.root + path] else { continue }
+            out.insert(url)
+        }
+        return out
+    }
+
     /// Every item kept for good (no ttl of its own), for the retention rules.
     func kept() -> [Kept] {
         guard let stmt = try? prepare("SELECT path, used, shrunk, app FROM item WHERE ttl IS NULL") else { return [] }

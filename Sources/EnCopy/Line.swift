@@ -437,11 +437,44 @@ final class Line: ObservableObject {
         basketFilling = true
     }
 
+    /// The first screen of a short-word search in a long list. It uses the
+    /// recency index rather than sorting every match; exact totals still
+    /// arrive only in the completion.
+    private func loadBasketSearchFirstPage(words: [String], now: Date) {
+        let onLine = onLinePaths
+        let fetch = Self.basketFirstPageCount + 32
+        guard let hits = history.searchFirst(words, excluding: onLine, limit: fetch),
+              let historyLineMatches = history.matchingHistoryItems(words, among: liveHistoryURLs) else {
+            loadBasketComplete(now: now)
+            return
+        }
+        let rows = hits
+            .filter { access($0.url.path, F_OK) == 0 }
+            .prefix(Self.basketFirstPageCount)
+            .map { BasketRow(url: $0.url, used: $0.used, app: $0.app) }
+        let lineRows = hangingInPlace.filter { item in
+            if isText(item.url) || isKeptImage(item.url) || isFileList(item.url) {
+                return historyLineMatches.contains(item.url) || search.matches(item.url, words)
+            }
+            return search.matches(item.url, words)
+        }.map { item in
+            BasketRow(url: item.url, used: Note.modificationDate(item.url) ?? now, app: history.app(of: item.url))
+        }
+        basketGroups = makeBasketGroups(rows: rows, lineRows: lineRows, now: now)
+        basketCount = history.countKept(excluding: onLine)
+        basketMatchCount = lineRows.count + rows.count
+        basketKindCounts = [:]
+        basketPick = basketRows.first?.url
+        basketFilling = true
+    }
+
     /// Finishes a first-page load after one paint. The generation check is
     /// the linearizability boundary: only the newest state may write the full
     /// list, and a closed or changed list cannot be resurrected by old work.
-    private func scheduleBasketFill(_ generation: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+    /// Search completions wait a little longer so ordinary typing can replace
+    /// them before they pay for every match.
+    private func scheduleBasketFill(_ generation: Int, delay: TimeInterval = 0.03) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.basketOpen, generation == self.basketFillGeneration else { return }
             self.loadBasketComplete(now: Date())
             guard generation == self.basketFillGeneration else { return }
@@ -457,10 +490,16 @@ final class Line: ObservableObject {
     private func loadBasket(now: Date = Date(), forceComplete: Bool = false) {
         let generation = invalidateBasketFill()
         let words = SearchIndex.words(query)
-        if !forceComplete, words.isEmpty, kindFilter == nil,
-           history.countKept(excluding: onLinePaths) > Self.progressiveBasketThreshold {
+        let longEnough = !forceComplete && kindFilter == nil &&
+            history.countKept(excluding: onLinePaths) > Self.progressiveBasketThreshold
+        if longEnough, words.isEmpty {
             loadBasketFirstPage(now: now)
             scheduleBasketFill(generation)
+            return
+        }
+        if longEnough, words.allSatisfy({ $0.unicodeScalars.count < 3 }) {
+            loadBasketSearchFirstPage(words: words, now: now)
+            scheduleBasketFill(generation, delay: 0.15)
             return
         }
         loadBasketComplete(now: now)
