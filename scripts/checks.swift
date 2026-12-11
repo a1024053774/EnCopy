@@ -432,6 +432,7 @@ final class OpenGate: @unchecked Sendable {
         try checkBasketCache()
         try checkProgressiveBasket()
         try checkProgressiveBasketSearch()
+        try checkProgressiveLongSearch()
         try checkBatchRemove()
         try checkRetention()
         try checkCleanup()
@@ -1455,6 +1456,69 @@ final class OpenGate: @unchecked Sendable {
         pump(0.5)
         try check(closed.basketGroups.isEmpty && !closed.basketFilling,
                   "Closing before a search fill finishes keeps the basket closed and empty")
+    }
+
+    /// T-123: a frequent long word in a long basket also shows a matching
+    /// first screen before the exact total; stale completions never write back.
+    func checkProgressiveLongSearch() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        try FileManager.default.createDirectory(at: NoteFolder.url, withIntermediateDirectories: true)
+
+        func fixture(_ label: String) throws -> (Line, [URL]) {
+            let history = History(file: root.appendingPathComponent(label + ".sqlite"))
+            var urls: [URL] = []
+            let base = Date()
+            for index in 0..<600 {
+                let url = NoteFolder.url.appendingPathComponent("\(label) \(String(format: "%03d", index)).txt")
+                let text = "progressive basket \(label) \(index)"
+                try Data(text.utf8).write(to: url)
+                history.record(url, text: text)
+                history.setUsed(url, base.addingTimeInterval(TimeInterval(index)))
+                urls.append(url)
+            }
+            return (Line(pasteboard: pasteboard, desktop: root, history: history), urls)
+        }
+
+        func finishFilling(_ line: Line) {
+            for _ in 0..<160 where line.basketFilling { pump(0.05) }
+        }
+
+        let (line, urls) = try fixture("long-progressive-main")
+        _ = line.hang(urls.last!, quietly: true)
+        line.openBasket()
+        finishFilling(line)
+        line.query = "progressive"
+        try check(line.basketFilling, "A frequent long search starts filling beyond its first screen")
+        try check(line.basketRows.count >= 12 && line.basketRows.count < urls.count,
+                  "The first long-search screen is a batch, not every match")
+        try check(line.basketRows.first?.url == urls.last, "The first long-search batch starts with the newest match")
+        let firstBatch = line.basketRows.map(\.url)
+        finishFilling(line)
+        try check(!line.basketFilling && line.basketRows.count == urls.count,
+                  "The rest of the long-search matches fill in afterwards")
+        try check(Array(line.basketRows.map(\.url).prefix(firstBatch.count)) == firstBatch,
+                  "The first long-search batch is the prefix of the exact answer")
+        try check(line.basketMatchCount == urls.count && line.basketKindCounts[.text] == urls.count,
+                  "The filled long-search total and kind counts are exact")
+
+        let (typing, _) = try fixture("long-progressive-typing")
+        typing.openBasket()
+        finishFilling(typing)
+        typing.query = "progressive"
+        typing.query = "zzzzzz"
+        finishFilling(typing)
+        pump(0.2)
+        try check(typing.basketRows.isEmpty && typing.basketMatchCount == 0,
+                  "Typing again before the long-search fill finishes keeps the newer empty answer")
+
+        let (closed, _) = try fixture("long-progressive-close")
+        closed.openBasket()
+        finishFilling(closed)
+        closed.query = "progressive"
+        closed.closeBasket()
+        pump(0.5)
+        try check(closed.basketGroups.isEmpty && !closed.basketFilling,
+                  "Closing before a long-search fill finishes keeps the basket closed and empty")
     }
 
     /// T-118: when OCR arrives while the line is down and a search is
@@ -3002,6 +3066,7 @@ final class OpenGate: @unchecked Sendable {
 
         deep.openBasket()
         deep.query = "zeta"
+        for _ in 0..<160 where deep.basketFilling { pump(0.05) }
         try check(deep.basketRows.count == 1007 && paths(Array(deep.basketRows.suffix(2)).map(\.url)) == paths([picture, old]),
                   "In the list the old matches show, behind a thousand newer ones")
         deep.closeBasket()
