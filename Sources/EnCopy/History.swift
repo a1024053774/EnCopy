@@ -273,6 +273,13 @@ final class History {
         let app: String?
     }
 
+    /// Long words as one FTS5 MATCH expression, exactly as the full search
+    /// quotes them.
+    private func ftsMatch(_ long: [String]) -> String {
+        long.map { "\"\($0.replacingOccurrences(of: "\"", with: "\"\""))\"" }
+            .joined(separator: " ")
+    }
+
     /// One short-word search match with the metadata a first screen needs.
     struct SearchHit {
         let url: URL
@@ -318,16 +325,56 @@ final class History {
         return out
     }
 
-    /// Which of these few line URLs match a short-word search, using the
-    /// same SQLite text test as the basket page. Returning the caller's URLs
-    /// keeps URL identity exactly as the full search does.
+    /// The first page of a pure long-word search. FTS already finds long
+    /// trigram words quickly; limiting the answer avoids paying for exact
+    /// totals, kind counts and grouping before the first screen can draw.
+    func searchLongFirst(_ words: [String], excluding onLine: Set<String>, limit: Int) -> [SearchHit]? {
+        let long = words.filter { $0.unicodeScalars.count >= 3 }
+        guard !long.isEmpty, long.count == words.count else { return nil }
+        let match = ftsMatch(long)
+        let keptPaths = onLine.compactMap { path -> String? in
+            path.hasPrefix(Self.root) ? String(path.dropFirst(Self.root.count)) : nil
+        }
+        var conditions = ["item_text MATCH ?", "item.ttl IS NULL"]
+        if !keptPaths.isEmpty {
+            conditions.append("item.path NOT IN (" + keptPaths.map { _ in "?" }.joined(separator: ",") + ")")
+        }
+        let sql = """
+            SELECT item.path, item.used, item.app, item_text.text
+            FROM item_text JOIN item ON item.id = item_text.rowid
+            WHERE \(conditions.joined(separator: " AND "))
+            ORDER BY item.used DESC, item.id DESC LIMIT ?
+            """
+        guard let stmt = try? prepare(sql) else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        bind(stmt, 1, match)
+        var parameter: Int32 = 2
+        for path in keptPaths { bind(stmt, parameter, path); parameter += 1 }
+        bind(stmt, parameter, Int64(limit))
+        var out: [SearchHit] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let path = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }) else { continue }
+            out.append(SearchHit(url: absoluteURL(path),
+                                 used: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1)),
+                                 app: sqlite3_column_text(stmt, 2).map { String(cString: $0) },
+                                 text: sqlite3_column_text(stmt, 3).map { String(cString: $0) } ?? ""))
+        }
+        return out
+    }
+
+    /// Which of these few line URLs match a search, using the same SQLite
+    /// text tests as the basket page. Returning the caller's URLs keeps URL
+    /// identity exactly as the full search does.
     func matchingHistoryItems(_ words: [String], among urls: [URL]) -> Set<URL>? {
-        guard !words.isEmpty, words.allSatisfy({ $0.unicodeScalars.count < 3 }) else { return nil }
+        guard !words.isEmpty else { return nil }
+        let long = words.filter { $0.unicodeScalars.count >= 3 }
+        let short = words.filter { $0.unicodeScalars.count < 3 }
         let byPath = Dictionary(urls.map { ($0.standardizedFileURL.path, $0) }, uniquingKeysWith: { first, _ in first })
         let paths = urls.compactMap { relativePath($0) }
         guard !paths.isEmpty else { return [] }
         var conditions = ["item.path IN (" + paths.map { _ in "?" }.joined(separator: ",") + ")"]
-        conditions += words.map { _ in "instr(item_text.text, ?) > 0" }
+        if !long.isEmpty { conditions.append("item_text MATCH ?") }
+        conditions += short.map { _ in "instr(item_text.text, ?) > 0" }
         let sql = """
             SELECT item.path FROM item CROSS JOIN item_text
             WHERE item.id = item_text.rowid AND \(conditions.joined(separator: " AND "))
@@ -336,7 +383,8 @@ final class History {
         defer { sqlite3_finalize(stmt) }
         var parameter: Int32 = 1
         for path in paths { bind(stmt, parameter, path); parameter += 1 }
-        for word in words { bind(stmt, parameter, word); parameter += 1 }
+        if !long.isEmpty { bind(stmt, parameter, ftsMatch(long)); parameter += 1 }
+        for word in short { bind(stmt, parameter, word); parameter += 1 }
         var out: Set<URL> = []
         while sqlite3_step(stmt) == SQLITE_ROW {
             guard let path = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }),
@@ -623,10 +671,8 @@ final class History {
         var conditions: [String] = []
         var params: [String] = []
         if !long.isEmpty {
-            let match = long.map { "\"\($0.replacingOccurrences(of: "\"", with: "\"\""))\"" }
-                .joined(separator: " ")
             conditions.append("item_text MATCH ?")
-            params.append(match)
+            params.append(ftsMatch(long))
         }
         for word in short {
             conditions.append("instr(item_text.text, ?) > 0")

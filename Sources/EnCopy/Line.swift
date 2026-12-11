@@ -443,7 +443,8 @@ final class Line: ObservableObject {
     private func loadBasketSearchFirstPage(words: [String], now: Date) {
         let onLine = onLinePaths
         let fetch = Self.basketFirstPageCount + 32
-        guard let hits = history.searchFirst(words, excluding: onLine, limit: fetch),
+        guard let hits = history.searchFirst(words, excluding: onLine, limit: fetch)
+                ?? history.searchLongFirst(words, excluding: onLine, limit: fetch),
               let historyLineMatches = history.matchingHistoryItems(words, among: liveHistoryURLs) else {
             loadBasketComplete(now: now)
             return
@@ -497,9 +498,11 @@ final class Line: ObservableObject {
             scheduleBasketFill(generation)
             return
         }
-        if longEnough, words.allSatisfy({ $0.unicodeScalars.count < 3 }) {
+        let progressiveWords = words.allSatisfy { $0.unicodeScalars.count < 3 } ||
+            words.allSatisfy { $0.unicodeScalars.count >= 3 }
+        if longEnough, progressiveWords {
             loadBasketSearchFirstPage(words: words, now: now)
-            scheduleBasketFill(generation, delay: 0.15)
+            if basketFilling { scheduleBasketFill(generation, delay: 0.15) }
             return
         }
         loadBasketComplete(now: now)
