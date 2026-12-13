@@ -21,6 +21,7 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 
 ## Decisions so far
 
+- [T-127 可见首帧](tickets/T-127-visible-basket.md)：绳子回弹也在移动列表，交由 [T-131](tickets/T-131-basket-layout.md) 隔离。
 - [T-126 篮子主线程尖峰](tickets/T-126-basket-stalls.md)：[T-129](tickets/T-129-end-search.md) 已消除退出时的重复查询。
 - [T-130 扫描等待](tickets/T-130-scan-waits.md)：增大页缓存未能证明能减少长停顿，保留原设置。
 
