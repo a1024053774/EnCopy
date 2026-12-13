@@ -1,0 +1,17 @@
+661 checks passed
+Signed with EnCopy Local Signing
+Built build/EnCopy Dev.app
+before state true true true 0
+front before key 8 local.encopy.pastetarget
+front before key 125 local.encopy.pastetarget
+front before key 20 local.encopy.pastetarget
+front before key 48 local.encopy.pastetarget
+front before key 125 local.encopy.pastetarget
+front before key 126 local.encopy.pastetarget
+front before key 125 local.encopy.pastetarget
+front before key 36 local.encopy.pastetarget
+after true true true 1 clipboard true received once true delta 23
+19516.239 cmd-v key true text true active true commands 1 length 0
+19516.256 change key true text true active true commands 1 length 23
+styled=false
+T127 Zebra result 00013

@@ -7,6 +7,7 @@ import SwiftUI
 /// leaves the line for as long as the search lasts; nothing is taken down.
 @MainActor
 final class SearchBar: NSObject, NSWindowDelegate {
+    fileprivate static let basketWidth: CGFloat = 600
     private let panel: SearchPanel
     private let line: Line
     /// Return: the newest match is copied and the search ends.
@@ -71,7 +72,7 @@ final class SearchBar: NSObject, NSWindowDelegate {
     private func place(open: Bool) {
         guard lineFrame != .zero else { return }
         let screenHeight = (panel.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
-        let size = open ? NSSize(width: 600, height: min(480, max(240, screenHeight - lineFrame.height - 60)))
+        let size = open ? NSSize(width: Self.basketWidth, height: min(480, max(240, screenHeight - lineFrame.height - 60)))
                         : NSSize(width: 340, height: 40)
         panel.setFrame(NSRect(x: lineFrame.midX - size.width / 2, y: lineFrame.minY - size.height - 6,
                               width: size.width, height: size.height), display: true)
@@ -175,45 +176,77 @@ private struct SearchField: View {
     let onSubmit: () -> Void
     let onEscape: () -> Void
     @FocusState private var focused: Bool
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(spacing: 0) {
-            field.frame(height: 36)
-            if line.basketOpen {
-                BasketKindChips(line: line)
-                    .padding(.bottom, 8)
-                Divider()
-                BasketListView(line: line)
+        // The model changes a turn before AppKit widens the panel. Keep
+        // the field in place until the filters have their full width.
+        GeometryReader { geometry in
+            content(open: line.basketOpen && geometry.size.width >= SearchBar.basketWidth)
+        }
+        .onAppear { focused = true }
+    }
+
+    private func content(open: Bool) -> some View {
+        let theme = line.theme
+        return VStack(spacing: 0) {
+            field(open: open).frame(height: 36)
+                .background {
+                    if open {
+                        let inset = RoundedRectangle(cornerRadius: theme.basketCorner * 0.65, style: .continuous)
+                        inset.fill(theme.fill(.text))
+                            .overlay(inset.strokeBorder(theme.basketAccent.opacity(0.32), lineWidth: 1))
+                    }
+                }
+                .padding(.horizontal, open ? 12 : 0)
+                .padding(.top, open ? 12 : 0)
+            if open {
+                BasketKindChips(line: line).padding(.top, 7).padding(.bottom, 2)
+                BasketListView(line: line).padding(.bottom, 8)
             }
         }
-        .glassFrame(cornerRadius: 14, capsule: !line.basketOpen)
+        .environment(\.colorScheme, open ? (theme == .neon ? .dark : .light) : scheme)
+        .background {
+            if open {
+                BasketTray(theme: theme)
+            } else {
+                Color.clear.glassFrame(capsule: true)
+            }
+        }
+        .overlay {
+            if open {
+                RoundedRectangle(cornerRadius: theme.basketCorner, style: .continuous)
+                    .strokeBorder(theme.basketAccent.opacity(theme == .pixel ? 1 : 0.32),
+                                  lineWidth: theme == .pixel ? 2 : 1)
+                    .allowsHitTesting(false)
+            }
+        }
         .padding(2)
         // The rope springs on the next turn. Keep its animation from
         // resizing the panel or sliding results through the selection.
         .transaction { if line.basketOpen { $0.animation = nil } }
-        .onAppear { focused = true }
     }
 
-    private var field: some View {
+    private func field(open: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.secondary)
             // With the list open the chips under the field show the kind.
-            if let kind = line.kindFilter, !line.basketOpen {
+            if let kind = line.kindFilter, !open {
                 Text(kind == .text ? L("Text") : kind == .link ? L("Links") : kind == .image ? L("Images") : L("Files"))
                     .font(.system(size: 11, weight: .semibold))
                     .padding(.horizontal, 7).padding(.vertical, 2)
                     .background(Capsule().fill(Color.accentColor.opacity(0.18)))
                     .fixedSize()
             }
-            TextField(line.basketOpen ? L("Type to search the line and the basket") : L("Search all history"), text: $line.query)
+            TextField(open ? L("Type to search the line and the basket") : L("Search all history"), text: $line.query)
                 .textFieldStyle(.plain)
-                .font(.system(size: 14))
+                .font(open ? line.theme.font(14) : .system(size: 14))
                 .focused($focused)
                 .onSubmit(onSubmit)
                 .onExitCommand(perform: onEscape)
-            if line.isSearching && !line.basketOpen {
+            if line.isSearching && !open {
                 Text(String(format: L("%d of %d"), line.matchCount, line.totalCount))
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(.secondary)
