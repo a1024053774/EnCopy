@@ -22,6 +22,8 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 
 ## Decisions so far
 
+- [T-135 两端更新的性能口径与已有发布](tickets/T-135-performance-release-evidence.md) 记录 Mac 首行到位和 Windows 查询、预览各自的对照。两端 0.5.0 同一正式发布。
+
 - [T-128 自动贴回](tickets/T-128-paste-receiver.md)：文本框无焦点时手动粘贴同样失败，不抢焦点、不重发。
 - [T-127 可见首帧](tickets/T-127-visible-basket.md)：绳子回弹也在移动列表，交由 [T-131](tickets/T-131-basket-layout.md) 隔离。
 - [T-126 篮子主线程尖峰](tickets/T-126-basket-stalls.md)：[T-129](tickets/T-129-end-search.md) 已消除退出时的重复查询。
@@ -61,7 +63,7 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 ## Not yet specified
 
 - 真机：两次走查见各工单。没确认的：⏎ 飞向指针、菜单栏小夹子晃一下（截帧没抓到）、拖出、真的清掉一批再放回。
-- Windows 版怎么发、什么时候发（跟 Mac 放进同一个 Release，还是先发预发布）还没定；Windows 至今没有发过包，应用内更新也还没对着真的 Release 走过。
+- 0.5.0 以后的 Windows 发布节奏待定。首次预发布为 [v0.4.5-windows](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows)。
 
 ## Out of scope
 
