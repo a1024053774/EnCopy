@@ -27,6 +27,55 @@ public sealed class WhatsNewWindow : Window
         var font = ThemePalette.CardFont(currentTheme, code: false);
 
         var panel = new StackPanel { Margin = new Thickness(24, 20, 24, 20) };
+        if (entry.ShowTimings)
+        {
+            Background = ThemePalette.Brush(ThemePalette.CardFill(currentTheme, PaperKind.Receipt));
+            panel.Children.Add(new TextBlock
+            {
+                Text = Localization.L("Less waiting with 50,000 test items"),
+                FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = ink
+            });
+            var accent = ThemePalette.Brush(ThemePalette.PickedColor(currentTheme));
+            AddComparison(Localization.L("Paged search for “a” (up to 200 results)"), 71.816, 39.704);
+            AddComparison(Localization.L("Cleanup preview"), 1007.438, 601.043);
+            panel.Children.Add(new TextBlock
+            {
+                Text = Localization.L("Median of 7 queries and 5 previews. Excludes drawing the window and deleting files."),
+                Foreground = ink, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 14)
+            });
+
+            // Each operation has its own baseline. Times are rounded to milliseconds (T-135).
+            void AddComparison(string title, double before, double after)
+            {
+                var heading = new DockPanel { Margin = new Thickness(0, 10, 0, 2) };
+                var reduction = new TextBlock
+                {
+                    Text = $"−{Math.Round(100.0 * (before - after) / before)}%",
+                    Foreground = ink, FontWeight = FontWeights.SemiBold
+                };
+                DockPanel.SetDock(reduction, Dock.Right);
+                heading.Children.Add(reduction);
+                heading.Children.Add(new TextBlock { Text = title, Foreground = ink, FontWeight = FontWeights.SemiBold });
+                panel.Children.Add(heading);
+                AddBar(Localization.L("Before"), before, soft);
+                AddBar(Localization.L("After"), after, accent);
+
+                void AddBar(string label, double ms, Brush brush)
+                {
+                    var row = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 2, 0, 0) };
+                    var number = new TextBlock { Text = $"{ms:F0} ms", Foreground = ink, FontSize = 12 };
+                    DockPanel.SetDock(number, Dock.Right);
+                    row.Children.Add(number);
+                    row.Children.Add(new TextBlock { Text = label, Width = 56, Foreground = ink, FontSize = 12 });
+                    row.Children.Add(new Border
+                    {
+                        Background = brush, Width = 218.0 * ms / before, Height = 8,
+                        CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Center
+                    });
+                    panel.Children.Add(row);
+                }
+            }
+        }
         if (entry.Theme is { } sceneTheme)
         {
             var sceneBorder = new Border

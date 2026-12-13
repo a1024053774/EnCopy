@@ -5,10 +5,19 @@ namespace EnCopy;
 /// </summary>
 public static class WhatsNew
 {
-    public sealed record Entry(IReadOnlyList<string> Points, LineTheme? Theme);
+    public sealed record Entry(IReadOnlyList<string> Points, LineTheme? Theme)
+    {
+        public bool ShowTimings { get; init; }
+    }
 
     public static IReadOnlyDictionary<string, Entry> Entries => new Dictionary<string, Entry>
     {
+        ["0.5.0"] = new Entry(
+            [
+                Localization.L("Pinyin search waits until you choose the characters."),
+                Localization.L("You can now keep 8K images from the clipboard.")
+            ],
+            null) { ShowTimings = true },
         ["0.4.5"] = new Entry(
             [
                 Localization.L("Typing with the basket open now also searches the cards still on the line; line matches are grouped at the top."),
