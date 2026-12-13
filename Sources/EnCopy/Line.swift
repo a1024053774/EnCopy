@@ -326,6 +326,20 @@ final class Line: ObservableObject {
 
     func closeBasket() {
         guard basketOpen else { return }
+        dismissBasket()
+        recomputeSearch()
+    }
+
+    /// Unlike ↑ back to the line, a dismissal discards the query. Replaying
+    /// it here could scan the entire history before ⌘V reaches the front app.
+    func endSearch() {
+        if basketOpen { dismissBasket() }
+        query = ""
+        kindFilter = nil
+        clearPick()
+    }
+
+    private func dismissBasket() {
         basketOpen = false
         basketFill = nil
         basketLoad = .ready
@@ -333,7 +347,6 @@ final class Line: ObservableObject {
         basketPick = nil
         basketExpanded = nil
         basketSubPick = nil
-        recomputeSearch()
     }
 
     /// Counted when the line comes down; the list itself is read when it opens.
