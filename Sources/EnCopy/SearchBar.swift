@@ -188,6 +188,9 @@ private struct SearchField: View {
         }
         .glassFrame(cornerRadius: 14, capsule: !line.basketOpen)
         .padding(2)
+        // The rope springs on the next turn. Keep its animation from
+        // resizing the panel or sliding results through the selection.
+        .transaction { if line.basketOpen { $0.animation = nil } }
         .onAppear { focused = true }
     }
 

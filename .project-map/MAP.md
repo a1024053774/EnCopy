@@ -21,6 +21,8 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 
 ## Decisions so far
 
+- [T-128 自动贴回](tickets/T-128-paste-receiver.md)：文本框无焦点时手动粘贴同样失败，不抢焦点、不重发。
+- [T-127 可见首帧](tickets/T-127-visible-basket.md)：绳子回弹也在移动列表，交由 [T-131](tickets/T-131-basket-layout.md) 隔离。
 - [T-126 篮子主线程尖峰](tickets/T-126-basket-stalls.md)：[T-129](tickets/T-129-end-search.md) 已消除退出时的重复查询。
 - [T-130 扫描等待](tickets/T-130-scan-waits.md)：增大页缓存未能证明能减少长停顿，保留原设置。
 
@@ -72,8 +74,8 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 
 | Doc | Covers | Verified |
 | --- | --- | --- |
-| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | 725d8a2 |
-| [README.md](../README.md) | `scripts/**`, `Package.swift` | 725d8a2 |
-| [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | 725d8a2 |
-| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | 725d8a2 |
-| [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | 725d8a2 |
+| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | 3bfb2b6 |
+| [README.md](../README.md) | `scripts/**`, `Package.swift` | 3bfb2b6 |
+| [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | 3bfb2b6 |
+| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | 3bfb2b6 |
+| [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | 3bfb2b6 |

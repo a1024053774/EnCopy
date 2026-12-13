@@ -1,0 +1,13 @@
+run	action	frame	title
+baseline	1-open	9	T127 Basket sample 00000
+baseline	2-open	7	T127 Basket sample 00000
+baseline	3-open	5	T127 Basket sample 00000
+baseline	1-query	8	T127 Zebra result 00003
+baseline	2-query	6	T127 Zebra result 00003
+baseline	3-query	8	T127 Zebra result 00003
+candidate	1-open	6	T127 Basket sample 00000
+candidate	2-open	3	T127 Basket sample 00000
+candidate	3-open	4	T127 Basket sample 00000
+candidate	1-query	6	T127 Zebra result 00003
+candidate	2-query	5	T127 Zebra result 00003
+candidate	3-query	6	T127 Zebra result 00003

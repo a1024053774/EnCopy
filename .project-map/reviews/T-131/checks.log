@@ -1,0 +1,16 @@
+check1
+PASS 266: Up from the first row keeps the filtered line search and its newest match
+PASS 267: Exit overlaps a filtered basket scan
+PASS 268: Ending the entire search never publishes the discarded query on the line
+PASS 269: No late basket completion or residual selection survives search dismissal
+661 checks passed
+Signed with EnCopy Local Signing
+Built build/EnCopy Dev.app
+check2
+PASS 266: Up from the first row keeps the filtered line search and its newest match
+PASS 267: Exit overlaps a filtered basket scan
+PASS 268: Ending the entire search never publishes the discarded query on the line
+PASS 269: No late basket completion or residual selection survives search dismissal
+661 checks passed
+Signed with EnCopy Local Signing
+Built build/EnCopy Dev.app
