@@ -1,0 +1,8 @@
+tied False SELECT item.id, item.ttl IS NULL, item.path, item.used, item.app, item_text.text FROM item LEFT JOIN item_text ON item_text.rowid = item.id ORDER BY item.used DESC, item.id ASC
+[0.23, 0.08, 0.07, 0.06, 0.06] median ms 0.07
+tied False SELECT item.id, item.ttl IS NULL FROM item ORDER BY item.used DESC, item.id ASC
+[0.05, 0.03, 0.02, 0.02, 0.02] median ms 0.02
+tied True SELECT item.id, item.ttl IS NULL, item.path, item.used, item.app, item_text.text FROM item LEFT JOIN item_text ON item_text.rowid = item.id ORDER BY item.used DESC, item.id ASC
+[55.49, 49.09, 47.82, 47.62, 49.1] median ms 49.09
+tied True SELECT item.id, item.ttl IS NULL FROM item ORDER BY item.used DESC, item.id ASC
+[12.92, 12.79, 12.51, 12.75, 12.32] median ms 12.75

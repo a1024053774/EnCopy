@@ -1,0 +1,7 @@
+query | returned ms | initial rows | first hit or confirmed empty ms | complete ms | worst heartbeat delay ms | final rows
+open | 5.22 | 32 | 5.22 | 2434.91 | 6.84 | 50001
+a | 3.26 | 32 | 3.26 | 481.08 | 1.31 | 47937
+发票 | 2.84 | 32 | 2.84 | 358.64 | 1.21 | 22567
+performance | 8.25 | 32 | 8.25 | 154.98 | 1.14 | 22694
+稀珠 | 11.73 | 0 | 222.03 | 222.03 | 1.16 | 1
+龘 | 11.81 | 0 | 209.26 | 209.26 | 1.18 | 0

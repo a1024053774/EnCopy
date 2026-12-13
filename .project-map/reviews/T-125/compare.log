@@ -1,0 +1,33 @@
+9f193e6
+# 50000 items: name, median ms, max ms
+come down: countBasket	1.7	1.9
+search a	72.8	77.4
+search 发票	28.5	29.6
+search performance	43.8	46.1
+search zxqv	0.0	0.0
+open basket list	303.0	316.0
+type in basket a	449.8	456.3
+type in basket 发票	203.3	208.0
+type in basket performance	220.6	229.2
+cleanup preview, >30 days	212.8	216.6
+cleanup preview, >30 days + text	895.6	917.9
+candidate
+# 50000 items: name, median ms, max ms
+come down: countBasket	1.0	1.0
+search a	46.6	48.7
+search 发票	25.2	28.6
+search performance	39.2	39.8
+search zxqv	0.0	0.0
+open basket first batch	1.3	1.5
+open basket list complete	273.9	277.7
+type in basket a first batch	1.4	1.9
+type in basket a complete	493.4	509.9
+type in basket 发票 first batch	1.4	1.7
+type in basket 发票 complete	359.8	380.1
+type in basket performance first batch	7.2	7.3
+type in basket performance complete	162.5	171.9
+cleanup preview, >30 days	208.8	213.0
+cleanup preview, >30 days + text	894.0	901.7
+223813
+223813
+OUT identical
