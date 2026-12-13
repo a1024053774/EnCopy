@@ -258,18 +258,7 @@ private struct BasketRowView: View {
         .padding(.vertical, 7)
         .frame(minHeight: 46)
         .background(PaperStrip(theme: theme, card: card))
-        .overlay {
-            if picked {
-                RoundedRectangle(cornerRadius: theme.corner, style: .continuous)
-                    .strokeBorder(theme.picked, lineWidth: theme == .pixel ? 3 : 1.5)
-            }
-        }
-        .overlay(alignment: .leading) {
-            if picked {
-                RoundedRectangle(cornerRadius: theme == .pixel ? 0 : 2)
-                    .fill(theme.picked).frame(width: 4, height: 22).padding(.leading, 4)
-            }
-        }
+        .basketSelection(picked, theme: theme)
         .opacity(row.moved ? (picked ? 0.7 : 0.52) : 1)
         .saturation(row.moved ? 0 : 1)
         .padding(.horizontal, 12).padding(.vertical, 3)
@@ -331,9 +320,27 @@ private struct BasketRowView: View {
     }()
 }
 
+extension View {
+    func basketSelection(_ picked: Bool, theme: Theme) -> some View {
+        self
+            .overlay {
+                if picked {
+                    RoundedRectangle(cornerRadius: theme.corner, style: .continuous)
+                        .strokeBorder(theme.picked, lineWidth: theme == .pixel ? 3 : 1.5)
+                }
+            }
+            .overlay(alignment: .leading) {
+                if picked {
+                    RoundedRectangle(cornerRadius: theme == .pixel ? 0 : 2)
+                        .fill(theme.picked).frame(width: 4, height: 22).padding(.leading, 4)
+                }
+            }
+    }
+}
+
 /// The strip of paper behind a row. In the paper theme each kind has its own
 /// paper, as on the line; the other themes draw their own card background.
-private struct PaperStrip: View {
+struct PaperStrip: View {
     let theme: Theme
     let card: Theme.Card
 
@@ -465,15 +472,29 @@ struct BasketKindChips: View {
     }
 
     private func chip(_ kind: Line.Kind?, _ title: String, _ count: Int, color: Color) -> some View {
-        let on = line.kindFilter == kind
-        let theme = line.theme
+        BasketKindButton(theme: line.theme, title: title, dot: kind == nil ? nil : color,
+                         count: line.basketLoadFailed ? "—" : line.basketFilling ? "…" : String(count),
+                         on: line.kindFilter == kind) { line.kindFilter = kind }
+    }
+}
+
+/// Shared by the live basket and the self-contained update preview.
+struct BasketKindButton: View {
+    let theme: Theme
+    let title: String
+    let dot: Color?
+    let count: String
+    let on: Bool
+    let action: () -> Void
+
+    var body: some View {
         let ink = on ? (theme == .neon ? theme.basketSurface : Color.white) : theme.ink(.text)
         let shape = RoundedRectangle(cornerRadius: theme == .pixel ? 0 : 6, style: .continuous)
-        return Button(action: { line.kindFilter = kind }) {
+        Button(action: action) {
             HStack(spacing: 5) {
-                if kind != nil { Circle().fill(color).frame(width: 6, height: 6) }
+                if let dot { Circle().fill(dot).frame(width: 6, height: 6) }
                 Text(title).font(theme.font(11.5, bold: true))
-                Text(line.basketLoadFailed ? "—" : line.basketFilling ? "…" : "\(count)")
+                Text(count)
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(ink.opacity(on ? 0.92 : 0.72))
             }

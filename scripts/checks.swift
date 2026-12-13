@@ -494,6 +494,24 @@ final class OpenGate: @unchecked Sendable {
         try checkFastCopies()
         try checkWhatsNewWindows()
         try checkWhatsNew047()
+        try checkWhatsNew048()
+    }
+
+    func checkWhatsNew048() throws {
+        let name = "local.encopy.checks.whatsnew-048"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        defer { d.removePersistentDomain(forName: name) }
+        try check(WhatsNew.onLaunch(current: "0.4.8", defaults: d) == nil, "A fresh install skips the basket demo")
+        d.set("0.4.7", forKey: WhatsNew.seenKey)
+        let news = WhatsNew.onLaunch(current: "0.4.8", defaults: d)
+        try check(news?.showsBasket == true && news?.theme == nil && news?.link == nil
+                  && news?.points.isEmpty == false, "Updating from 0.4.7 to 0.4.8 offers a basket demo without changing themes")
+        try check(WhatsNew.onLaunch(current: "0.4.8", defaults: d) == nil, "The next launch skips the basket demo")
+        d.set("0.4.3", forKey: WhatsNew.seenKey)
+        try check(WhatsNew.onLaunch(current: "0.4.8", defaults: d)?.showsBasket == true, "Skipping releases still shows the demo")
+        d.set("0.5.0", forKey: WhatsNew.seenKey)
+        try check(WhatsNew.onLaunch(current: "0.4.8", defaults: d) == nil, "A downgrade skips the basket demo")
     }
 
     /// 0.4.7 tells returning users about the OCR, speed, power and TIFF fixes
@@ -2708,6 +2726,17 @@ final class OpenGate: @unchecked Sendable {
                              context: nil, characters: chars, charactersIgnoringModifiers: chars,
                              isARepeat: false, keyCode: UInt16(code))!
         }
+        let f6 = Shortcut(event: press("\u{F709}", kVK_F6, [.control, .option]))
+        try check(f6?.display == "⌃⌥F6" && f6?.key == "\u{F709}" && f6?.keyCode == kVK_F6,
+                  "Function keys have a readable label without changing the recorded key")
+        try check(Shortcut(event: press("b", kVK_ANSI_B, [.control, .option]))?.display == "⌃⌥B"
+                  && Shortcut(event: press(" ", kVK_Space, .option))?.display == "⌥Space"
+                  && Shortcut(event: press("\u{F702}", kVK_LeftArrow, .command))?.display == "⌘←"
+                  && Shortcut(event: press("\r", kVK_Return, .option))?.display == "⌥↩",
+                  "Letters, space, arrows and return keep readable modifier and key labels")
+        try check(f6?.hasReadableLabel == true
+                  && Shortcut(event: press("\u{F747}", 0, .option))?.hasReadableLabel == false,
+                  "An unknown private key cannot become an instruction in the update window")
         let history = History(file: root.appendingPathComponent("line-keys.sqlite"))
         let keys = Line(pasteboard: pasteboard, desktop: root, history: history)
         keys.maxItems = 2; keys.visibleCount = 8; keys.revealed = true

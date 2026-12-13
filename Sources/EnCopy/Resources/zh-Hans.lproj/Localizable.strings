@@ -294,3 +294,9 @@
 "EnCopy is on Windows now: the same line, Alt+C instead of ⌥C. What each computer copies stays on that computer; nothing is synced." = "EnCopy 有 Windows 版了：同一根晾衣绳，⌥C 换成 Alt+C。两台电脑各记各的，什么都不同步。";
 "Two copies made close together are both kept now. Before, the first of two copies within half a second could be missed." = "连着很快复制两次，两次都记下了。以前半秒内的两次复制，前一次可能漏掉。";
 "Get EnCopy for Windows" = "下载 Windows 版";
+
+/* 0.4.8 */
+"Your basket now matches all seven themes. The stripe marks the selected item." = "篮子跟随你选的主题，七套都支持。左侧色条标出选中的那件。";
+"Long history? Start searching or picking from the first batch while the counts fill in." = "历史再长，也能先看第一批。件数显示「…」时，就可以搜索和挑选。";
+"Try a filter in this sample basket" = "示例 · 点分类试试";
+"Meet at the bookshop" = "周六下午，书店见";

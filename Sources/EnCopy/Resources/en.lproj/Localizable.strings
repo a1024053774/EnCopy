@@ -296,3 +296,9 @@
 "EnCopy is on Windows now: the same line, Alt+C instead of ⌥C. What each computer copies stays on that computer; nothing is synced." = "EnCopy is on Windows now: the same line, Alt+C instead of ⌥C. What each computer copies stays on that computer; nothing is synced.";
 "Two copies made close together are both kept now. Before, the first of two copies within half a second could be missed." = "Two copies made close together are both kept now. Before, the first of two copies within half a second could be missed.";
 "Get EnCopy for Windows" = "Get EnCopy for Windows";
+
+/* 0.4.8 */
+"Your basket now matches all seven themes. The stripe marks the selected item." = "Your basket now matches all seven themes. The stripe marks the selected item.";
+"Long history? Start searching or picking from the first batch while the counts fill in." = "Long history? Start searching or picking from the first batch while the counts fill in.";
+"Try a filter in this sample basket" = "Try a filter in this sample basket";
+"Meet at the bookshop" = "Meet at the bookshop";

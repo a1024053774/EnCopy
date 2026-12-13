@@ -270,7 +270,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func showWhatsNew(_ entry: WhatsNew.Entry) {
-        WhatsNewWindow.shared.show(entry, version: Updater.currentVersion, current: line.theme) { [weak self] theme in
+        WhatsNewWindow.shared.show(entry, version: Updater.currentVersion, current: line.theme,
+                                   shortcut: hotKey == nil ? nil : Shortcut.current) { [weak self] theme in
             self?.line.theme = theme
         }
     }
