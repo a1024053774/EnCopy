@@ -1,0 +1,25 @@
+50000|152|152
+indexed
+QUERY PLAN
+|--SCAN item USING INDEX item_used
+`--SCAN item_text VIRTUAL TABLE INDEX 0:=
+Run Time: real 0.000066 user 0.000066 sys 0.000003
+50000
+Run Time: real 0.066435 user 0.065550 sys 0.000408
+50000
+Run Time: real 0.065356 user 0.064297 sys 0.000484
+50000
+Run Time: real 0.068441 user 0.067836 sys 0.000282
+Run Time: real 0.000529 user 0.000514 sys 0.000015
+unindexed
+QUERY PLAN
+|--SCAN item_text VIRTUAL TABLE INDEX 0:
+|--SEARCH item USING INTEGER PRIMARY KEY (rowid=?)
+`--USE TEMP B-TREE FOR ORDER BY
+Run Time: real 0.000090 user 0.000079 sys 0.000004
+50000
+Run Time: real 0.037951 user 0.037270 sys 0.000415
+50000
+Run Time: real 0.034236 user 0.033833 sys 0.000236
+50000
+Run Time: real 0.034036 user 0.033532 sys 0.000259
