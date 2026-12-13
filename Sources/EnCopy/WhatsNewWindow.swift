@@ -85,7 +85,7 @@ private struct BasketPreview: View {
                 Label(L("Open the basket"), systemImage: "basket")
                     .font(.headline)
                 Spacer()
-                if let shortcut {
+                if let shortcut, shortcut.hasReadableLabel {
                     key(shortcut.display)
                 } else {
                     Label(L("Show line"), systemImage: "menubar.rectangle").font(.callout)

@@ -142,7 +142,42 @@ struct Shortcut: Equatable {
         if modifiers.contains(.option) { text += "⌥" }
         if modifiers.contains(.shift) { text += "⇧" }
         if modifiers.contains(.command) { text += "⌘" }
-        return text + (key == " " ? L("Space") : key.uppercased())
+        return text + keyName
+    }
+
+    /// AppKit encodes special keys as controls or private-use characters.
+    /// Only translate for display. Registration and matching use the original key.
+    private var keyName: String {
+        guard key.unicodeScalars.count == 1, let scalar = key.unicodeScalars.first else { return key.uppercased() }
+        let value = Int(scalar.value)
+        switch value {
+        case NSF1FunctionKey...NSF35FunctionKey: return "F\(value - NSF1FunctionKey + 1)"
+        case NSUpArrowFunctionKey: return "↑"
+        case NSDownArrowFunctionKey: return "↓"
+        case NSLeftArrowFunctionKey: return "←"
+        case NSRightArrowFunctionKey: return "→"
+        case NSHomeFunctionKey: return "↖"
+        case NSEndFunctionKey: return "↘"
+        case NSPageUpFunctionKey: return "⇞"
+        case NSPageDownFunctionKey: return "⇟"
+        case NSDeleteFunctionKey: return "⌦"
+        case NSClearLineFunctionKey: return "⌧"
+        case 0x03: return "⌤"
+        case 0x09, 0x19: return "⇥"
+        case 0x0D: return "↩"
+        case 0x1B: return "⎋"
+        case 0x20: return L("Space")
+        case 0x7F: return "⌫"
+        default: return key.uppercased()
+        }
+    }
+
+    /// An unlabelled key is no help as an instruction. The update window
+    /// can show the menu command instead.
+    var hasReadableLabel: Bool {
+        !key.isEmpty && !display.unicodeScalars.contains {
+            $0.properties.generalCategory == .privateUse || CharacterSet.controlCharacters.contains($0)
+        }
     }
 }
 
