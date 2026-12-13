@@ -211,6 +211,7 @@ func randomPNG(_ width: Int, _ height: Int) throws -> Data {
         timer.invalidate()
         let rows = line.basketRows
         precondition(!line.basketFilling && beats > 0)
+        precondition(!line.basketLoadFailed, "A failed read cannot confirm an empty result")
         if q.isEmpty { precondition(rows.count == count + 1) }
         if q == "稀珠" { precondition(rows.map(\.url) == [rare]) }
         if q == "龘" { precondition(rows.isEmpty) }
