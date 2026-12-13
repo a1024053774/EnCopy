@@ -765,10 +765,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The whole line comes back. With Escape it also tucks away; after a
     /// click elsewhere it stays as it is.
     private func endSearch(tuckAway: Bool) {
-        line.closeBasket()
-        line.query = ""
-        line.kindFilter = nil
-        line.clearPick()
+        line.endSearch()
         searchBar.hide()
         if tuckAway, isRevealed { setRevealed(false) }
     }

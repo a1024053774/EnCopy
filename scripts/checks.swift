@@ -1506,6 +1506,27 @@ final class OpenGate: @unchecked Sendable {
                   "The filled basket's total and kind counts are exact")
         try check(line.basketRows.first?.url == urls.last, "Filling keeps the newest basket item first")
 
+        // ↑ still needs the matches on the line. Leaving search entirely
+        // must never publish those cards just to discard them immediately.
+        line.query = "a"
+        line.kindFilter = .text
+        line.verticalArrow(-1)
+        try check(!line.basketOpen && line.query == "a" && line.kindFilter == .text
+                  && line.matchCount == 600 && line.picked?.url == urls.last,
+                  "Up from the first row keeps the filtered line search and its newest match")
+        line.openBasket()
+        try check(line.basketFilling && line.basketPick == urls.last, "Exit overlaps a filtered basket scan")
+        var sentMatches = false
+        let listening = line.$basketCards.dropFirst().sink { if !$0.isEmpty { sentMatches = true } }
+        line.endSearch()
+        pump(0.1)
+        listening.cancel()
+        try check(!sentMatches, "Ending the entire search never publishes the discarded query on the line")
+        try check(!line.basketOpen && !line.basketFilling && line.basketGroups.isEmpty && line.basketPick == nil
+                  && line.query.isEmpty && line.kindFilter == nil && line.picked == nil
+                  && line.basketCards.isEmpty && line.matchCount == 0 && line.totalCount == 600,
+                  "No late basket completion or residual selection survives search dismissal")
+
         let (typing, _) = try fixture("progressive-typing")
         typing.openBasket()
         typing.query = "zz-no-such-progressive-word"

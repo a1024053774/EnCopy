@@ -1,0 +1,48 @@
+open-1 wall 3993.27 heartbeat 11.66 queue 13.94 slice 14.72 searches 0 ticks 805
+type-1 wall 1014.80 heartbeat 2.45 queue 5.09 slice 5.11 searches 0 ticks 209
+move-1 wall 16.86 heartbeat 13.65 queue 13.73 slice 0.00 searches 0 ticks 9
+empty-1 wall 441.15 heartbeat 10.93 queue 10.85 slice 4.36 searches 0 ticks 94
+cancel-1 wall 19.80 heartbeat 16.45 queue 16.67 slice 4.51 searches 0 ticks 10
+write-1 wall 4552.02 heartbeat 36.08 queue 31.96 slice 7.49 searches 0 ticks 917
+end-1 wall 1.22 heartbeat 0.64 queue 0.02 slice 0.00 searches 0 ticks 6
+open-2 wall 738.55 heartbeat 4.71 queue 4.61 slice 4.56 searches 0 ticks 154
+type-2 wall 962.09 heartbeat 4.50 queue 4.51 slice 4.66 searches 0 ticks 198
+move-2 wall 23.12 heartbeat 19.83 queue 20.00 slice 0.00 searches 0 ticks 10
+empty-2 wall 493.06 heartbeat 12.28 queue 12.23 slice 4.36 searches 0 ticks 104
+cancel-2 wall 22.29 heartbeat 18.97 queue 19.34 slice 4.24 searches 0 ticks 10
+write-2 wall 6232.78 heartbeat 23.61 queue 27.57 slice 9.84 searches 0 ticks 1253
+end-2 wall 0.77 heartbeat 1.72 queue 2.69 slice 0.00 searches 0 ticks 6
+open-3 wall 1299.88 heartbeat 5.20 queue 5.51 slice 8.16 searches 0 ticks 260
+type-3 wall 1372.98 heartbeat 4.39 queue 5.80 slice 6.17 searches 0 ticks 280
+move-3 wall 24.94 heartbeat 21.64 queue 21.81 slice 0.00 searches 0 ticks 11
+empty-3 wall 752.48 heartbeat 12.08 queue 12.25 slice 5.83 searches 0 ticks 156
+SLOW first=1 wall=20.35 cpu=14.62 max=19.83 step id=0 visible=14
+cancel-3 wall 35.88 heartbeat 32.58 queue 33.03 slice 4.71 searches 0 ticks 13
+write-3 wall 6359.48 heartbeat 32.48 queue 36.13 slice 9.11 searches 0 ticks 1278
+end-3 wall 0.62 heartbeat 1.82 queue 3.28 slice 0.00 searches 0 ticks 6
+open-4 wall 760.19 heartbeat 2.84 queue 5.69 slice 5.81 searches 0 ticks 158
+type-4 wall 1138.93 heartbeat 2.30 queue 5.41 slice 5.61 searches 0 ticks 234
+move-4 wall 17.99 heartbeat 14.67 queue 14.84 slice 0.00 searches 0 ticks 9
+empty-4 wall 485.59 heartbeat 11.46 queue 11.38 slice 4.26 searches 0 ticks 103
+cancel-4 wall 22.03 heartbeat 18.65 queue 18.90 slice 4.56 searches 0 ticks 10
+write-4 wall 5902.40 heartbeat 23.59 queue 27.15 slice 9.31 searches 0 ticks 1186
+end-4 wall 0.70 heartbeat 1.67 queue 3.00 slice 0.00 searches 0 ticks 6
+open-5 wall 823.29 heartbeat 3.28 queue 6.08 slice 6.39 searches 0 ticks 170
+type-5 wall 986.70 heartbeat 4.75 queue 4.55 slice 4.74 searches 0 ticks 203
+move-5 wall 17.24 heartbeat 13.98 queue 14.12 slice 0.00 searches 0 ticks 9
+empty-5 wall 553.92 heartbeat 11.96 queue 11.63 slice 4.57 searches 0 ticks 117
+cancel-5 wall 25.02 heartbeat 21.57 queue 21.80 slice 4.67 searches 0 ticks 11
+write-5 wall 5307.49 heartbeat 24.49 queue 28.52 slice 8.46 searches 0 ticks 1068
+end-5 wall 0.79 heartbeat 0.91 queue 1.07 slice 0.00 searches 0 ticks 6
+open-6 wall 884.27 heartbeat 2.40 queue 4.83 slice 4.72 searches 0 ticks 183
+type-6 wall 950.82 heartbeat 2.81 queue 4.52 slice 4.56 searches 0 ticks 196
+move-6 wall 17.88 heartbeat 14.55 queue 14.74 slice 0.00 searches 0 ticks 9
+SLOW first=0 wall=86.46 cpu=0.56 max=86.04 step id=0 visible=0
+SLOW first=0 wall=41.69 cpu=1.47 max=39.20 step id=0 visible=0
+SLOW first=0 wall=15.48 cpu=0.73 max=14.70 step id=0 visible=0
+SLOW first=0 wall=140.28 cpu=1.76 max=73.30 step id=0 visible=0
+empty-6 wall 1259.43 heartbeat 138.77 queue 139.87 slice 140.28 searches 0 ticks 180
+SLOW first=1 wall=17.90 cpu=13.04 max=17.46 step id=0 visible=14
+cancel-6 wall 30.51 heartbeat 27.21 queue 27.34 slice 4.50 searches 0 ticks 12
+write-6 wall 5092.74 heartbeat 24.84 queue 27.76 slice 9.33 searches 0 ticks 1024
+end-6 wall 0.59 heartbeat 2.01 queue 3.27 slice 0.00 searches 0 ticks 6

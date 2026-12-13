@@ -1,0 +1,9 @@
+PASS 1: A long basket starts filling beyond its first screen
+PASS 2: The first basket screen is a batch, not the whole long list
+PASS 3: The first batch starts with the newest basket item
+PASS 4: The rest of the long basket fills in afterwards
+PASS 5: The filled basket's total and kind counts are exact
+PASS 6: Filling keeps the newest basket item first
+PASS 7: Up from the first row keeps the filtered line search and its newest match
+PASS 8: Exit overlaps a filtered basket scan
+FAIL CheckFailed(message: "Ending the entire search never publishes the discarded query on the line")
