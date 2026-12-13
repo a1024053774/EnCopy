@@ -77,8 +77,8 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 
 | Doc | Covers | Verified |
 | --- | --- | --- |
-| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | 524edc4 |
-| [README.md](../README.md) | `scripts/**`, `Package.swift` | 524edc4 |
-| [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | 524edc4 |
-| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | 524edc4 |
-| [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | 524edc4 |
+| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | 893ce2c |
+| [README.md](../README.md) | `scripts/**`, `Package.swift` | 893ce2c |
+| [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | 893ce2c |
+| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | 893ce2c |
+| [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | 893ce2c |
