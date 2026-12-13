@@ -26,6 +26,8 @@ python "$env:USERPROFILE\.gemini\config\skills\project-map\scripts\project_map.p
 | 给本机构建一个固定的签名，每台机器跑一次 | `scripts/make-signing-identity.sh` |
 | 打磁盘映像 | `scripts/make-dmg.sh` |
 
+篮子改动由 `scripts/checks.swift` 的 `checkBasketRefresh` 检查刷新错选、错贴和过期结果回写。用 `scripts/perf.sh basket 50000` 分开看首批、实际命中、完整时间和主线程延迟，读取失败不能计为无匹配。
+
 本地检查会在屏幕上开一个窗口挂绳子。环境变量 `ENCOPY_CHECKS_SCREEN` 设成一块屏的名字，窗口就开在那块屏上。用户在用电脑时，检查和渲染都放到虚拟屏上做：用 `evidence/tools/vdisplay` 开一块虚拟屏，它叫 `EnCopy walk screen`，然后 `ENCOPY_CHECKS_SCREEN="EnCopy walk screen" scripts/check.sh`。
 
 本地检查在一个临时的 home 目录里跑，不读写真实的 `~/Library/Application Support/EnCopy`；绕过 `scripts/check.sh` 直接运行检查程序会报错退出。
