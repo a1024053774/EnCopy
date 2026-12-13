@@ -62,7 +62,7 @@ struct BasketListView: View {
                             HStack {
                                 Text(group.title)
                                 Spacer()
-                                Text(group.rows.count == 1 ? L("1 item") : String(format: L("%d items"), group.rows.count)).monospacedDigit()
+                                Text(line.basketFilling ? "…" : (group.rows.count == 1 ? L("1 item") : String(format: L("%d items"), group.rows.count))).monospacedDigit()
                             }
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.secondary)
@@ -70,7 +70,12 @@ struct BasketListView: View {
                             .background(.regularMaterial)
                         }
                     }
-                    if line.basketGroups.isEmpty {
+                    if line.basketLoadFailed {
+                        Text(L("Could not load the basket"))
+                            .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 30)
+                    } else if line.basketGroups.isEmpty && line.basketFilling {
+                        ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 30)
+                    } else if line.basketGroups.isEmpty {
                         Text(line.isSearching ? L("Nothing on the line or in the basket matches") : L("The basket is empty"))
                             .font(.system(size: 13))
                             .foregroundStyle(.secondary)
@@ -374,7 +379,7 @@ struct BasketKindChips: View {
             HStack(spacing: 5) {
                 if kind != nil { Circle().fill(color).frame(width: 6, height: 6) }
                 Text(title).font(.system(size: 11.5, weight: .semibold))
-                Text("\(count)").font(.system(size: 11, weight: .medium).monospacedDigit())
+                Text(line.basketLoadFailed ? "—" : line.basketFilling ? "…" : "\(count)").font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(on ? Color.white.opacity(0.85) : Color.secondary)
             }
             .foregroundStyle(on ? Color.white : Color.primary)

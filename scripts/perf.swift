@@ -143,6 +143,85 @@ func randomPNG(_ width: Int, _ height: Int) throws -> Data {
     return h
 }
 
+/// Measurements are separate: a quick return with no hits is not a fast
+/// search. A late heartbeat also exposes a stall during the rest of the load.
+@MainActor func measureBasket(_ line: Line, history: History, count: Int) {
+    precondition(count > 500 && history.count == count)
+    let old = history.kept().min { $0.used < $1.used }!
+    let rare = NoteFolder.url.appendingPathComponent("Only oldest.txt")
+    try! Data("稀珠".utf8).write(to: rare)
+    history.record(rare)
+    history.setUsed(rare, old.used.addingTimeInterval(-1))
+    func now() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e6 }
+    // Optional rendering on the named screen. The bitmap is a verifiable
+    // SwiftUI frame, not a measurement of the display hardware's scanout.
+    var window: NSWindow?
+    let env = ProcessInfo.processInfo.environment
+    if let name = env["ENCOPY_CHECKS_SCREEN"] {
+        guard let screen = NSScreen.screens.first(where: { $0.localizedName == name }) else {
+            fatalError("Requested measurement screen is unavailable")
+        }
+        let rect = NSRect(x: screen.frame.midX - 300, y: screen.frame.midY - 240, width: 600, height: 480)
+        let panel = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: VStack {
+            BasketKindChips(line: line)
+            BasketListView(line: line)
+        })
+        host.sizingOptions = []
+        panel.contentView = host
+        panel.setFrame(rect, display: true)
+        panel.orderFrontRegardless()
+        pump(0.2)
+        window = panel
+    }
+    defer { window?.orderOut(nil) }
+    print("query | returned ms | initial rows | first hit or confirmed empty ms | complete ms | worst heartbeat delay ms | final rows")
+    for q in ["", "a", "发票", "performance", "稀珠", "龘"] {
+        let start = now()
+        if q.isEmpty { line.openBasket() } else { line.query = q }
+        let returned = now() - start
+        let initial = line.basketGroups.reduce(0) { $0 + $1.rows.count }
+        var hit = initial > 0 ? returned : nil
+        if let host = window?.contentView {
+            host.layoutSubtreeIfNeeded()
+            host.displayIfNeeded()
+            let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            print(String(format: "%@ initial SwiftUI bitmap ms %.2f", q.isEmpty ? "open" : q, now() - start))
+            if let folder = env["ENCOPY_FRAMES"] {
+                let file = URL(fileURLWithPath: folder).appendingPathComponent((q.isEmpty ? "open" : q) + ".png")
+                try! bitmap.representation(using: .png, properties: [:])!.write(to: file, options: .withoutOverwriting)
+            }
+        }
+        var previous = now(), worst = 0.0, beats = 0
+        let timer = Timer.scheduledTimer(withTimeInterval: 0.005, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                let time = now()
+                worst = max(worst, time - previous - 5)
+                previous = time
+                beats += 1
+            }
+        }
+        while line.basketFilling && now() - start < 30000 {
+            pump(0.002)
+            if hit == nil && !line.basketGroups.isEmpty { hit = now() - start }
+        }
+        let complete = now() - start
+        pump(0.02)
+        timer.invalidate()
+        let rows = line.basketRows
+        precondition(!line.basketFilling && beats > 0)
+        precondition(!line.basketLoadFailed, "A failed read cannot confirm an empty result")
+        if q.isEmpty { precondition(rows.count == count + 1) }
+        if q == "稀珠" { precondition(rows.map(\.url) == [rare]) }
+        if q == "龘" { precondition(rows.isEmpty) }
+        if !q.isEmpty && q != "龘" { precondition(!rows.isEmpty) }
+        print(String(format: "%@ | %.2f | %d | %.2f | %.2f | %.2f | %d",
+                     q.isEmpty ? "open" : q, returned, initial, hit ?? complete, complete, worst, rows.count))
+        fflush(stdout)
+    }
+}
+
 @main struct Bench {
     @MainActor static func main() {
         if ImageTextRecognition.runChildIfNeeded(CommandLine.arguments) { exit(0) }
@@ -152,6 +231,10 @@ func randomPNG(_ width: Int, _ height: Int) throws -> Data {
         Inbox.folder = DataFolder.url.appendingPathComponent("Screenshots", isDirectory: true)
         let pb = NSPasteboard.withUniqueName()
         switch args[1] {
+        case "basket":
+            let n = Int(args[2])!
+            let h = seed(n)
+            measureBasket(Line(pasteboard: pb, desktop: DataFolder.url, history: h), history: h, count: n)
         case "db":
             let n = Int(args[2])!
             let h = seed(n)
@@ -163,9 +246,24 @@ func randomPNG(_ width: Int, _ height: Int) throws -> Data {
                 let f = h.search(w, onLine: [], limit: 12); dump.append("search \(q) \(f.basketTotal) " + f.basket.map(\.path).joined(separator: "|"))
                 row("search \(q)") { _ = h.search(w, onLine: [], limit: 12) }
             }
-            row("open basket list", 5) { line.openBasket(); line.closeBasket() }
+            row("open basket first batch", 5) { line.openBasket(); line.closeBasket() }
+            row("open basket list complete", 5) {
+                line.openBasket()
+                while line.basketFilling { pump(0.01) }
+                line.closeBasket()
+            }
             line.openBasket()
-            for q in ["a", "发票", "performance"] { row("type in basket \(q)", 5) { line.query = q }; dump.append("basket \(q) \(line.basketMatchCount) \(line.basketCount) \(line.basketKindCounts.map { "\($0)" }.sorted()) " + line.basketRows.map(\.url.path).joined(separator: "\n")) }
+            while line.basketFilling { pump(0.01) }
+            for q in ["a", "发票", "performance"] {
+                row("type in basket \(q) first batch", 5) { line.query = q }
+                row("type in basket \(q) complete", 5) {
+                    line.query = q
+                    while line.basketFilling { pump(0.01) }
+                }
+                line.query = q
+                while line.basketFilling { pump(0.01) }
+                dump.append("basket \(q) \(line.basketMatchCount) \(line.basketCount) \(line.basketKindCounts.map { "\($0)" }.sorted()) " + line.basketRows.map(\.url.path).joined(separator: "\n"))
+            }
             line.query = ""; line.closeBasket()
             var f = CleanupFilter(); f.olderThanDays = 30
             row("cleanup preview, >30 days", 5) { _ = f.candidates(history: h, onLine: [], isKeptImage: { _ in false }) }

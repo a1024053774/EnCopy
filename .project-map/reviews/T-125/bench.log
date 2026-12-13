@@ -1,0 +1,36 @@
+a16d26b
+Using /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+# 50000 items: name, median ms, max ms
+come down: countBasket	1.7	1.7
+search a	217.5	234.3
+search 发票	206.3	217.3
+search performance	66.2	71.5
+search zxqv	0.0	0.1
+open basket first screen	5.1	5.3
+open basket list complete	282.1	293.7
+type in basket a first screen	3.6	3.7
+type in basket a complete	703.1	733.2
+type in basket 发票 first screen	3.9	4.3
+type in basket 发票 complete	471.1	507.6
+type in basket performance first screen	20.8	21.3
+type in basket performance complete	539.6	589.2
+cleanup preview, >30 days	358.1	371.9
+cleanup preview, >30 days + text	1808.1	1986.0
+9f193e6
+Using /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+# 50000 items: name, median ms, max ms
+come down: countBasket	3.3	3.9
+search a	172.0	181.8
+search 发票	79.3	85.9
+search performance	112.7	148.1
+search zxqv	0.1	0.1
+open basket list	825.3	876.1
+type in basket a	1272.2	1523.9
+type in basket 发票	717.4	846.7
+type in basket performance	753.9	858.4
+cleanup preview, >30 days	678.8	725.9
+cleanup preview, >30 days + text	2535.8	3108.2
+  223812 <tmp>/9f193e6.txt
+  223812 <tmp>/a16d26b.txt
+  447624 total
+cmp: 0

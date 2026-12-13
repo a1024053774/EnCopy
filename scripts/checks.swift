@@ -430,6 +430,11 @@ final class OpenGate: @unchecked Sendable {
         try checkLargeTIFF()
         try checkHiddenMouseSkip()
         try checkBasketCache()
+        try checkBasketRefresh()
+        try checkProgressiveBasket()
+        try checkProgressiveBasketSearch()
+        try checkProgressiveLongSearch()
+        try checkBasketTitleDateMath()
         try checkBatchRemove()
         try checkRetention()
         try checkCleanup()
@@ -1334,6 +1339,335 @@ final class OpenGate: @unchecked Sendable {
     }
 
 
+    func checkBasketRefresh() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        let h = History(file: root.appendingPathComponent("refresh.sqlite"))
+        let line = Line(pasteboard: pasteboard, desktop: root, history: h)
+        let now = Date()
+        let notes = NoteFolder.url
+        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+        let urls = try (0..<600).map { i in
+            let url = notes.appendingPathComponent("refresh-\(i).txt")
+            let text = "basket refresh item \(i)"
+            try Data(text.utf8).write(to: url)
+            h.record(url, text: text)
+            h.setUsed(url, now.addingTimeInterval(-Double(max(i, 1))))
+            return url
+        }
+        func finish() throws {
+            for _ in 0..<400 where line.basketFilling { pump(0.01) }
+            try check(!line.basketFilling, "Basket refresh finishes within the deadline")
+        }
+        line.revealed = true
+        line.openBasket()
+        let first = line.basketRows.map(\.url)
+        try finish()
+        try check(!first.isEmpty && first == Array(urls.prefix(first.count)) && line.basketRows.map(\.url) == urls,
+                  "Equal use times keep insertion order on both the first page and the full list")
+        // A suspended scan and a write share one SQLite connection. No
+        // stale row can reappear and neither the insert nor the delete may fail.
+        line.query = "basket"
+        try check(line.basketFilling, "The write overlaps a pending long-word scan")
+        let fresh = notes.appendingPathComponent("new-basket.txt")
+        try Data("basket fresh".utf8).write(to: fresh)
+        h.record(fresh)
+        h.remove(urls[500])
+        try finish()
+        try check(h.contains(fresh) && !h.contains(urls[500]) && line.basketRows.count == 600
+                  && line.basketRows.contains { $0.url == fresh } && !line.basketRows.contains { $0.url == urls[500] },
+                  "A history write during a scan replaces its results without losing either write")
+        line.query = "a"
+        line.kindFilter = .link
+        line.closeBasket()
+        line.kindFilter = nil
+        line.query = "ba 212"
+        line.openBasket()
+        try finish()
+        pump(0.2)
+        try check(line.basketRows.map(\.url) == [urls[212]], "A reopened mixed search wins over pending Tab and text changes")
+        for invalid in [String(repeating: "a ", count: 1100), "abc\u{0}def"] {
+            line.query = invalid
+            try finish()
+            try check(line.basketLoadFailed && line.basketGroups.isEmpty && line.basketPick == nil,
+                      "An invalid SQLite query cannot publish a partial or confirmed-empty answer")
+        }
+        line.query = "ba 212"
+        try finish()
+        try check(!line.basketLoadFailed && line.basketRows.map(\.url) == [urls[212]],
+                  "A valid search after a read error clears the failure")
+        for (index, query) in [(1, ""), (300, "a"), (410, "refresh")] {
+            line.query = query
+            try finish()
+            line.pickBasket(urls[index])
+            line.search.onChange()
+            pump(0.32)
+            try finish()
+            try check(line.basketPick == urls[index], "Index refresh keeps selected row \(index)")
+        }
+        Paster(line: line, isTrusted: { false }, send: { _ in fatalError() }).pastePicked(plain: true)
+        try check(pasteboard.string(forType: .string) == "basket refresh item 410",
+                  "Return after refresh copies the selected deep row into the private pasteboard")
+        line.closeBasket()
+        line.query = ""
+        h.setUsed(fresh, now.addingTimeInterval(-900))
+        for url in urls.prefix(160) { try FileManager.default.removeItem(at: url) }
+        line.openBasket()
+        try check(line.basketRows.first?.url == urls[160], "A missing recent page does not hide older valid notes")
+        try finish()
+        try check(line.basketRows.count == 439, "Missing notes and the reclaimed note stay out of the filled list")
+        line.closeBasket()
+        // Drop changes membership without writing history. Exercise it
+        // while the cursor still excludes the note that was just pasted.
+        guard let reclaimed = line.items.first(where: { $0.url == urls[410] }) else {
+            throw CheckFailed(message: "The pasted note never came back to the line")
+        }
+        line.openBasket()
+        let revision = h.revision
+        line.drop(reclaimed.id, quietly: true)
+        try check(line.basketFilling && h.revision == revision, "Only the line changes during the suspended scan")
+        try finish()
+        try check(line.basketRows.count == 440 && line.basketRows.filter { $0.url == urls[410] }.count == 1,
+                  "The dropped note rejoins the 440 surviving rows exactly once")
+        line.pickBasket(urls[212])
+        h.remove(urls[212])
+        try check(line.basketPick == urls[212] && line.basketPickCard() == nil,
+                  "A removed selection cannot become a paste card while its file still exists")
+        let stack = FileList.make([urls[213], urls[214]])!
+        h.recordFileList(stack)
+        line.refreshBasket()
+        try finish()
+        line.pickBasketFile(urls[213], in: stack)
+        try FileManager.default.removeItem(at: urls[213])
+        try check(line.basketSubPick == urls[213] && line.basketPickCard() == nil,
+                  "A vanished sub-selection never pastes the remaining sibling or the whole stack")
+        let selectedFile = root.appendingPathComponent("selected.pdf")
+        let sibling = root.appendingPathComponent("sibling.pdf")
+        try Data("%PDF selected".utf8).write(to: selectedFile)
+        try Data("%PDF sibling".utf8).write(to: sibling)
+        let pair = FileList.make([selectedFile, sibling])!
+        h.recordFileList(pair)
+        line.refreshBasket()
+        try finish()
+        line.pickBasket(pair)
+        line.toggleBasketStack()
+        line.verticalArrow(1)
+        try check(line.basketPick == pair && line.basketSubPick.map { samePaths([$0], [selectedFile]) } == true,
+                  "The selected file starts in a pair")
+        let fm = FileManager.default
+        let mode = try fm.attributesOfItem(atPath: FileList.folder.path)[.posixPermissions]!
+        try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: FileList.folder.path)
+        let blocked = line.basketPickCard()
+        try fm.setAttributes([.posixPermissions: mode], ofItemAtPath: FileList.folder.path)
+        try check(blocked == nil, "Failing to create a single-file list never pastes the entire pair")
+        try fm.removeItem(at: sibling)
+        line.refreshBasket()
+        try finish()
+        Paster(line: line, isTrusted: { false }, send: { _ in fatalError() }).pastePicked()
+        try check(samePaths(copiedURLs, [selectedFile]),
+                  "The selected file still pastes when only its sibling disappeared")
+        line.closeBasket()
+    }
+
+    /// T-121: a long basket shows its first screen before the rest is
+    /// assembled; a stale completion never writes back after typing, Tab or close.
+    func checkProgressiveBasket() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        try FileManager.default.createDirectory(at: NoteFolder.url, withIntermediateDirectories: true)
+
+        func fixture(_ label: String) throws -> (Line, [URL]) {
+            let history = History(file: root.appendingPathComponent(label + ".sqlite"))
+            var urls: [URL] = []
+            let base = Date()
+            for index in 0..<600 {
+                let url = NoteFolder.url.appendingPathComponent("\(label) \(String(format: "%03d", index)).txt")
+                let text = "progressive basket \(label) \(index)"
+                try Data(text.utf8).write(to: url)
+                history.record(url, text: text)
+                history.setUsed(url, base.addingTimeInterval(TimeInterval(index)))
+                urls.append(url)
+            }
+            return (Line(pasteboard: pasteboard, desktop: root, history: history), urls)
+        }
+
+        func finishFilling(_ line: Line) {
+            for _ in 0..<160 where line.basketFilling { pump(0.05) }
+        }
+
+        let (line, urls) = try fixture("progressive-main")
+        line.openBasket()
+        try check(line.basketFilling, "A long basket starts filling beyond its first screen")
+        try check(line.basketRows.count >= 12 && line.basketRows.count < urls.count,
+                  "The first basket screen is a batch, not the whole long list")
+        try check(line.basketRows.first?.url == urls.last, "The first batch starts with the newest basket item")
+        finishFilling(line)
+        try check(!line.basketFilling && line.basketRows.count == urls.count,
+                  "The rest of the long basket fills in afterwards")
+        try check(line.basketMatchCount == urls.count && line.basketKindCounts[.text] == urls.count,
+                  "The filled basket's total and kind counts are exact")
+        try check(line.basketRows.first?.url == urls.last, "Filling keeps the newest basket item first")
+
+        let (typing, _) = try fixture("progressive-typing")
+        typing.openBasket()
+        typing.query = "zz-no-such-progressive-word"
+        finishFilling(typing)
+        pump(0.2)
+        try check(typing.basketRows.isEmpty && typing.basketMatchCount == 0,
+                  "Typing before the fill finishes keeps the newer empty search answer")
+
+        let (tabbed, _) = try fixture("progressive-tab")
+        tabbed.openBasket()
+        tabbed.kindFilter = .link
+        finishFilling(tabbed)
+        pump(0.2)
+        try check(tabbed.basketRows.isEmpty && tabbed.basketKindCounts[.text] == 600,
+                  "Tab before the fill finishes keeps the newer narrowed list and exact counts")
+
+        let (closed, _) = try fixture("progressive-close")
+        closed.openBasket()
+        closed.closeBasket()
+        pump(0.5)
+        try check(closed.basketGroups.isEmpty && !closed.basketFilling,
+                  "Closing before the fill finishes keeps the basket closed and empty")
+    }
+
+    /// T-122: typing a short word in a long basket shows a matching first
+    /// screen before the exact total; stale completions never write back.
+    func checkProgressiveBasketSearch() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        try FileManager.default.createDirectory(at: NoteFolder.url, withIntermediateDirectories: true)
+
+        func fixture(_ label: String) throws -> (Line, [URL]) {
+            let history = History(file: root.appendingPathComponent(label + ".sqlite"))
+            var urls: [URL] = []
+            let base = Date()
+            for index in 0..<600 {
+                let url = NoteFolder.url.appendingPathComponent("\(label) \(String(format: "%03d", index)).txt")
+                let text = "progressive basket \(label) \(index)"
+                try Data(text.utf8).write(to: url)
+                history.record(url, text: text)
+                history.setUsed(url, base.addingTimeInterval(TimeInterval(index)))
+                urls.append(url)
+            }
+            return (Line(pasteboard: pasteboard, desktop: root, history: history), urls)
+        }
+
+        func finishFilling(_ line: Line) {
+            for _ in 0..<160 where line.basketFilling { pump(0.05) }
+        }
+
+        let (line, urls) = try fixture("search-progressive-main")
+        line.openBasket()
+        finishFilling(line)
+        line.query = "a"
+        try check(line.basketFilling, "A short search in a long basket starts filling beyond its first screen")
+        try check(line.basketRows.count >= 12 && line.basketRows.count < urls.count,
+                  "The first search screen is a batch, not every match")
+        try check(line.basketRows.first?.url == urls.last, "The first search batch starts with the newest match")
+        finishFilling(line)
+        try check(!line.basketFilling && line.basketRows.count == urls.count,
+                  "The rest of the search matches fill in afterwards")
+        try check(line.basketMatchCount == urls.count && line.basketKindCounts[.text] == urls.count,
+                  "The filled search total and kind counts are exact")
+
+        let (typing, _) = try fixture("search-progressive-typing")
+        typing.openBasket()
+        finishFilling(typing)
+        typing.query = "a"
+        typing.query = "a zz"
+        finishFilling(typing)
+        pump(0.2)
+        try check(typing.basketRows.isEmpty && typing.basketMatchCount == 0,
+                  "Typing again before the fill finishes keeps the newer empty search answer")
+
+        let (closed, _) = try fixture("search-progressive-close")
+        closed.openBasket()
+        finishFilling(closed)
+        closed.query = "a"
+        closed.closeBasket()
+        pump(0.5)
+        try check(closed.basketGroups.isEmpty && !closed.basketFilling,
+                  "Closing before a search fill finishes keeps the basket closed and empty")
+    }
+
+    /// T-123: a frequent long word in a long basket also shows a matching
+    /// first screen before the exact total; stale completions never write back.
+    func checkProgressiveLongSearch() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        try FileManager.default.createDirectory(at: NoteFolder.url, withIntermediateDirectories: true)
+
+        func fixture(_ label: String) throws -> (Line, [URL]) {
+            let history = History(file: root.appendingPathComponent(label + ".sqlite"))
+            var urls: [URL] = []
+            let base = Date()
+            for index in 0..<600 {
+                let url = NoteFolder.url.appendingPathComponent("\(label) \(String(format: "%03d", index)).txt")
+                let text = "progressive basket \(label) \(index)"
+                try Data(text.utf8).write(to: url)
+                history.record(url, text: text)
+                history.setUsed(url, base.addingTimeInterval(TimeInterval(index)))
+                urls.append(url)
+            }
+            return (Line(pasteboard: pasteboard, desktop: root, history: history), urls)
+        }
+
+        func finishFilling(_ line: Line) {
+            for _ in 0..<160 where line.basketFilling { pump(0.05) }
+        }
+
+        let (line, urls) = try fixture("long-progressive-main")
+        _ = line.hang(urls.last!, quietly: true)
+        line.openBasket()
+        finishFilling(line)
+        line.query = "progressive"
+        try check(line.basketFilling, "A frequent long search starts filling beyond its first screen")
+        try check(line.basketRows.count >= 12 && line.basketRows.count < urls.count,
+                  "The first long-search screen is a batch, not every match")
+        try check(line.basketRows.first?.url == urls.last, "The first long-search batch starts with the newest match")
+        let firstBatch = line.basketRows.map(\.url)
+        finishFilling(line)
+        try check(!line.basketFilling && line.basketRows.count == urls.count,
+                  "The rest of the long-search matches fill in afterwards")
+        try check(Array(line.basketRows.map(\.url).prefix(firstBatch.count)) == firstBatch,
+                  "The first long-search batch is the prefix of the exact answer")
+        try check(line.basketMatchCount == urls.count && line.basketKindCounts[.text] == urls.count,
+                  "The filled long-search total and kind counts are exact")
+
+        let (typing, _) = try fixture("long-progressive-typing")
+        typing.openBasket()
+        finishFilling(typing)
+        typing.query = "progressive"
+        typing.query = "zzzzzz"
+        finishFilling(typing)
+        pump(0.2)
+        try check(typing.basketRows.isEmpty && typing.basketMatchCount == 0,
+                  "Typing again before the long-search fill finishes keeps the newer empty answer")
+
+        let (closed, _) = try fixture("long-progressive-close")
+        closed.openBasket()
+        finishFilling(closed)
+        closed.query = "progressive"
+        closed.closeBasket()
+        pump(0.5)
+        try check(closed.basketGroups.isEmpty && !closed.basketFilling,
+                  "Closing before a long-search fill finishes keeps the basket closed and empty")
+    }
+
+    /// T-124: the shared day-start form of basket grouping keeps the same
+    /// boundaries as the per-row form it replaces.
+    func checkBasketTitleDateMath() throws {
+        let start = Calendar.current.startOfDay(for: Date())
+        let day: TimeInterval = 86400
+        let month = { (_: Date) in "a month" }
+        try check(Line.basketTitle(start, startOfDay: start, monthTitle: month) == L("Today"),
+                  "A row at the start of today is grouped as today")
+        try check(Line.basketTitle(start.addingTimeInterval(-1), startOfDay: start, monthTitle: month) == L("Yesterday"),
+                  "A row one second before today is grouped as yesterday")
+        try check(Line.basketTitle(start.addingTimeInterval(-6 * day), startOfDay: start, monthTitle: month) == L("This week"),
+                  "A row six days back is grouped as this week")
+        try check(Line.basketTitle(start.addingTimeInterval(-8 * day), startOfDay: start, monthTitle: month) == "a month",
+                  "A row older than a week uses the month title it is given")
+    }
+
     /// T-118: when OCR arrives while the line is down and a search is
     /// underway, the visible search results and an open basket list both
     /// recompute without a manual objectWillChange send.
@@ -1447,7 +1781,9 @@ final class OpenGate: @unchecked Sendable {
         UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
         UserDefaults.standard.set(true, forKey: "soundOff")
         let first = try png("OCR first.png")
-        let second = try png("OCR second.png")
+        // Finder names are indexed before recognition. Only the simulated
+        // OCR output may contain "second", or the wait below ends too early.
+        let second = try png("next.png")
         let calls = NSMutableArray()
         let hanging = SearchIndex(recognitionTimeout: 0.2, firstRecognitionTimeout: 0.2, recognizeImage: { url in
             calls.add(url.lastPathComponent)
@@ -2879,6 +3215,7 @@ final class OpenGate: @unchecked Sendable {
 
         deep.openBasket()
         deep.query = "zeta"
+        for _ in 0..<160 where deep.basketFilling { pump(0.05) }
         try check(deep.basketRows.count == 1007 && paths(Array(deep.basketRows.suffix(2)).map(\.url)) == paths([picture, old]),
                   "In the list the old matches show, behind a thousand newer ones")
         deep.closeBasket()
@@ -3148,9 +3485,13 @@ final class OpenGate: @unchecked Sendable {
         let keys = Line(pasteboard: pasteboard, desktop: root, history: history)
         keys.maxItems = 1; keys.visibleCount = 8; keys.revealed = true
         let now = Date(), day: TimeInterval = 86400, start = Calendar.current.startOfDay(for: now)
+        // The two month rows must share one month even when the check runs
+        // near a month boundary; the navigation assertion expects the newer
+        // one's group to be the last group.
+        let monthStart = Calendar.current.date(from: Calendar.current.dateComponents([.year, .month], from: start.addingTimeInterval(-40 * day)))!
         let ages: [(String, Date)] = [("t1", now.addingTimeInterval(-60)), ("t2", now.addingTimeInterval(-120)),
                                       ("y1", start.addingTimeInterval(-day / 3)), ("y2", start.addingTimeInterval(-day / 2)),
-                                      ("m1", start.addingTimeInterval(-40 * day))]
+                                      ("m1", monthStart.addingTimeInterval(2 * day))]
         var urls: [String: URL] = [:]
         for (name, _) in ages { urls[name] = try adoptedNote("keys-\(name)", "keys words \(name)"); _ = keys.hang(urls[name]!, quietly: true) }
         let link = try adoptedNote("keys-link", "https://example.com/keys")
@@ -3159,7 +3500,7 @@ final class OpenGate: @unchecked Sendable {
         _ = keys.hang(hanging, quietly: true)
         pump(0.7); keys.closeGaps()
         for (name, date) in ages { history.setUsed(urls[name]!, date) }
-        history.setUsed(link, start.addingTimeInterval(-41 * day))
+        history.setUsed(link, monthStart.addingTimeInterval(day))
         keys.maxItems = 3
         let bar = SearchBar(line: keys)
         bar.onVertical = { keys.verticalArrow($0) }

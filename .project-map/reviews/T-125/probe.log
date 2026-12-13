@@ -1,0 +1,34 @@
+a16d26b 600
+Using /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+tie before ["Text 2026-01-01 at 00000352.txt", "Text 2026-01-01 at 00000227.txt"]
+tie after ["Text 2026-01-01 at 00000227.txt", "Text 2026-01-01 at 00000352.txt"] prefix stable false
+same-day group before 120
+same-day group after 600
+picked Text 2026-01-01 at 00000352.txt
+after index refresh Text 2026-01-01 at 00000227.txt still present true
+private paste matches selected false matches first true
+160 missing, initial rows 0
+160 missing, final rows 440
+a16d26b 50000
+Using /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+cold open first ms 10.012625 rows 120
+a first ms 9.635708 rows 120
+cold open main queue due ms 60.0 actual ms 2947.590959 late ms 2887.590959 rows 120
+a main queue due ms 180.0 actual ms 955.636959 late ms 775.636959 rows 47937
+发票 first ms 6.888333 rows 120
+发票 main queue due ms 180.0 actual ms 488.318833 late ms 308.318833 rows 22567
+performance first ms 16.346833 rows 120
+performance main queue due ms 180.0 actual ms 384.31025 late ms 204.31025 rows 22694
+龘 first ms 163.495375 rows 0
+龘 main queue due ms 180.0 actual ms 277.956916 late ms 97.95691599999998 rows 0
+9f193e6 600
+Using /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+tie before ["Text 2026-01-01 at 00000227.txt", "Text 2026-01-01 at 00000352.txt"]
+tie after ["Text 2026-01-01 at 00000227.txt", "Text 2026-01-01 at 00000352.txt"] prefix stable true
+same-day group before 600
+same-day group after 600
+picked Text 2026-01-01 at 00000352.txt
+after index refresh Text 2026-01-01 at 00000352.txt still present true
+private paste matches selected true matches first false
+160 missing, initial rows 440
+160 missing, final rows 440

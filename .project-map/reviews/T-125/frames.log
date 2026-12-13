@@ -1,0 +1,13 @@
+query | returned ms | initial rows | first hit or confirmed empty ms | complete ms | worst heartbeat delay ms | final rows
+open initial SwiftUI bitmap ms 166.87
+open | 55.98 | 32 | 55.98 | 2765.40 | 4.22 | 50001
+a initial SwiftUI bitmap ms 131.18
+a | 3.54 | 32 | 3.54 | 968.63 | 2.58 | 47937
+发票 initial SwiftUI bitmap ms 206.86
+发票 | 4.57 | 32 | 4.57 | 1211.89 | 27.68 | 22567
+performance initial SwiftUI bitmap ms 205.76
+performance | 15.58 | 13 | 15.58 | 579.88 | 6.05 | 22694
+稀珠 initial SwiftUI bitmap ms 72.99
+稀珠 | 13.49 | 0 | 741.75 | 741.75 | 13.61 | 1
+龘 initial SwiftUI bitmap ms 60.71
+龘 | 14.78 | 0 | 610.42 | 610.42 | 4.90 | 0

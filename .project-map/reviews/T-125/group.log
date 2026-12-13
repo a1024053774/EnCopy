@@ -1,0 +1,37 @@
+e1ab316
+Using /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+open basket list complete	602.8	775.8
+first batch a	10.8	13.0
+a first ms 18.671625 rows 120
+first batch 发票	6.8	7.8
+a due ms 180, actual ms 1714.192375 late ms 1534.192375 rows 120
+发票 first ms 12.420708 rows 120
+发票 due ms 180, actual ms 1025.292667 late ms 845.2926669999999 rows 22567
+first batch performance	32.7	80.3
+performance first ms 35.355917 rows 120
+performance due ms 180, actual ms 814.278708 late ms 634.278708 rows 22694
+first batch 龘	275.4	371.8
+龘 first ms 225.70425 rows 0
+龘 due ms 180, actual ms 285.432459 late ms 105.432459 rows 0
+outside basket search a	571.2	802.4
+a16d26b
+Using /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+open basket list complete	380.1	411.3
+first batch a	7.4	7.9
+a first ms 15.005417 rows 120
+first batch 发票	10.6	10.9
+a due ms 180, actual ms 1688.74525 late ms 1508.74525 rows 120
+发票 first ms 11.83825 rows 120
+发票 due ms 180, actual ms 770.236833 late ms 590.236833 rows 22567
+first batch performance	22.3	22.7
+performance first ms 22.116916 rows 120
+performance due ms 180, actual ms 439.691084 late ms 259.691084 rows 22694
+first batch 龘	256.2	259.4
+龘 first ms 213.886333 rows 0
+龘 due ms 180, actual ms 295.980917 late ms 115.98091699999998 rows 0
+outside basket search a	307.5	345.6
+   50013 <tmp>/e1ab316.txt
+   50013 <tmp>/a16d26b.txt
+  100026 total
+<tmp>/e1ab316.txt <tmp>/a16d26b.txt differ: char 38747, line 1214
+cmp grouping and order: 1

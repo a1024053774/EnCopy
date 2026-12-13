@@ -1,0 +1,5 @@
+fixed 2026-12-12 04:59:59 +0000 rows 50000 same groups and order true
+fixed 2026-12-12 14:19:30 +0000 rows 50000 same groups and order true
+fixed 2026-12-13 05:00:00 +0000 rows 50000 same groups and order true
+shift by 120s, first difference 38747 line 1214 December 2026 Text 2026-01-01 at 00033559.txt
+same algorithm with 120s drift reproduces changed output true

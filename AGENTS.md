@@ -26,6 +26,8 @@ python "$env:USERPROFILE\.gemini\config\skills\project-map\scripts\project_map.p
 | 给本机构建一个固定的签名，每台机器跑一次 | `scripts/make-signing-identity.sh` |
 | 打磁盘映像 | `scripts/make-dmg.sh` |
 
+篮子改动由 `scripts/checks.swift` 的 `checkBasketRefresh` 检查刷新错选、错贴和过期结果回写。用 `scripts/perf.sh basket 50000` 分开看首批、实际命中、完整时间和主线程延迟，读取失败不能计为无匹配。
+
 本地检查会在屏幕上开一个窗口挂绳子。环境变量 `ENCOPY_CHECKS_SCREEN` 设成一块屏的名字，窗口就开在那块屏上。用户在用电脑时，检查和渲染都放到虚拟屏上做：用 `evidence/tools/vdisplay` 开一块虚拟屏，它叫 `EnCopy walk screen`，然后 `ENCOPY_CHECKS_SCREEN="EnCopy walk screen" scripts/check.sh`。
 
 本地检查在一个临时的 home 目录里跑，不读写真实的 `~/Library/Application Support/EnCopy`；绕过 `scripts/check.sh` 直接运行检查程序会报错退出。
@@ -108,7 +110,11 @@ Windows 的 `build-app.ps1` 用 self-contained 方式发布：开发版、日常
 
 ## 清缓存
 
-每个功能合并后清一次，磁盘紧张时随时清：
+每轮开发、检查或性能测量结束后，及时清理本轮不再使用的项目开发缓存，不等到合并。每张工单收尾和合并后再核对一次磁盘占用、临时目录和残留进程，在工单里记录结果。磁盘紧张时随时清。
+
+清理前先确认没有其他构建、验收或打包任务在使用这些目录。仅清本项目可重建的产物和能确认归本轮的临时文件。保留失败现场、验收证据、未交付的包和用户数据。开发版数据只在确认属于本轮且验收结束后按下文处理。
+
+确认可清理后，Mac 版使用以下命令。
 
 ```sh
 rm -rf .build build
