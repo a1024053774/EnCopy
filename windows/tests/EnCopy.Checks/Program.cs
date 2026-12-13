@@ -4006,6 +4006,29 @@ public static class Program
         Check(WhatsNew.Entries["0.4.5"].Points.Any(point => point.Contains("basket", StringComparison.OrdinalIgnoreCase) && point.Contains("rope head", StringComparison.OrdinalIgnoreCase)),
             "The 0.4.5 entry explains sliding on into the basket and using a basket card");
 
+        Check(WhatsNew.OnLaunch("0.5.0", new AppSettings()) is null, "Fresh installs skip the speed comparison");
+        var returning = new AppSettings { WhatsNewSeenVersion = "0.4.5" };
+        var speed = WhatsNew.OnLaunch("0.5.0", returning);
+        Check(speed is not null, "Upgrading from 0.4.5 offers the 0.5.0 performance comparison");
+        Check(WhatsNew.OnLaunch("0.5.0", returning) is null, "The speed comparison shows once");
+        Check(WhatsNew.OnLaunch("0.5.0", new AppSettings { WhatsNewSeenVersion = "0.6.0" }) is null,
+            "A downgrade does not show the speed comparison");
+        foreach (var language in new[] { "zh-Hans", "en" })
+        {
+            Localization.SetLanguageOverride(language);
+            var window = new WhatsNewWindow(WhatsNew.Entries["0.5.0"], "0.5.0", LineTheme.Paper, _ => { });
+            window.RenderOffscreen(420, 360);
+            Check(VisualContainsText(window, "72 ms") && VisualContainsText(window, "40 ms") &&
+                VisualContainsText(window, "1007 ms") && VisualContainsText(window, "601 ms"),
+                "Windows timings for search and cleanup preview are visible");
+            Check(VisualContainsText(window, "−45%") && VisualContainsText(window, "−40%"),
+                "Reductions use the unrounded medians for both operations");
+            Check(VisualContainsText(window, language == "en" ? "Cleanup preview" : "清理预览"),
+                "Preview timings are labeled in the selected language");
+            if (previewDir is not null) SaveVisualPng(window, 420, 360, Path.Combine(previewDir, $"speed-{language}.png"));
+            window.Close();
+        }
+
         var entry = WhatsNew.Entries["0.4.4"];
         LineTheme? chosen = null;
         var win = new WhatsNewWindow(entry, "0.4.4", LineTheme.Paper, theme => chosen = theme);

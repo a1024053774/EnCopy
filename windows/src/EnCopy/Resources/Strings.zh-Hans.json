@@ -1,4 +1,12 @@
 {
+  "Less waiting with 50,000 test items": "5 万条测试记录，少等多久？",
+  "Search for “a”": "搜索「a」",
+  "Cleanup preview": "清理预览",
+  "Before": "优化前",
+  "After": "优化后",
+  "Median of 7 queries and 5 previews. Excludes drawing the window and deleting files.": "分别取 7 次查询、5 次预览的中位数，不含窗口绘制和文件删除。",
+  "Pinyin search waits until you choose the characters.": "用拼音搜索时，选好汉字再开始查找。",
+  "You can now keep 8K images from the clipboard.": "复制的 8K 图片也能收进来了。",
   "Show line": "显示晾衣绳",
   "Hide line": "隐藏晾衣绳",
   "Pause recording": "暂停记录",

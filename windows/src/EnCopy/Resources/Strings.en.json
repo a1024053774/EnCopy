@@ -1,4 +1,12 @@
 {
+  "Less waiting with 50,000 test items": "Less waiting with 50,000 test items",
+  "Search for “a”": "Search for “a”",
+  "Cleanup preview": "Cleanup preview",
+  "Before": "Before",
+  "After": "After",
+  "Median of 7 queries and 5 previews. Excludes drawing the window and deleting files.": "Median of 7 queries and 5 previews. Excludes drawing the window and deleting files.",
+  "Pinyin search waits until you choose the characters.": "Pinyin search waits until you choose the characters.",
+  "You can now keep 8K images from the clipboard.": "You can now keep 8K images from the clipboard.",
   "Show line": "Show line",
   "Hide line": "Hide line",
   "Pause recording": "Pause recording",
