@@ -21,6 +21,8 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 
 ## Decisions so far
 
+- [T-126 篮子主线程尖峰](tickets/T-126-basket-stalls.md)：先消除整体退出时无效的绳上搜索，另查偶发延迟。
+
 - [T-001 在 Tendedero 上改，不从零写](tickets/T-001-fork-tendedero.md): fork 上游 3c5b575；换名换图标，保留 MIT 声明
 - [T-002 全局只占 ⌥C 一个键](tickets/T-002-only-option-c-global.md): 其余键只在绳子打开时有效；去掉 ⌃⌥T、⌃⌥F 和临时借的键
 - [T-003 样式选哪个方向](tickets/T-003-paper-style.md): 纸，一种东西一种纸
