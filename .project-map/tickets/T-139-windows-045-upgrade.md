@@ -2,7 +2,7 @@
 id: T-139
 title: 核实 Windows 0.4.5 自动升级对混放文件的影响
 type: research
-status: open
+status: closed
 blocked_by: []
 claimed_by: codex
 supersedes:
@@ -26,3 +26,7 @@ PR #214 的评审指出旧程序替换时会镜像整个安装目录。双端合
 | EnCopy-windows-x64-0.5.0.zip | 0.4.5 | 否 |
 
 本机 evidence/T-137/mirror-proof.ps1、mirror-proof.log 和 evidence/T-138/feed-proof.ps1、old-feed.log 保留步骤和结果。避免在不确定安装目录是否专用时触发 0.4.5 自动替换。后续重新启用原文件名之前仍要考虑没有更新的旧用户。
+
+## Resolution
+
+2026-12-13，复现成立。程序目录中的合成额外文件在镜像后消失。只要旧客户端仍在使用，原文件名就会触发它们选择新包。带版本的文件名可让旧更新器跳过此包。手动安装应使用全新专用目录。登录项保存绝对路径，启用过「登录时打开」的用户要在新目录的程序里关闭再开启一次。未改动替换脚本或真实登录设置。实际交付方式和公开验证见 [T-138](T-138-mac-speed-release.md)。
