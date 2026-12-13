@@ -34,3 +34,11 @@ supersedes:
 本机 evidence/T-133/ 保留 red.log、suite1.log、preview3.log、pass3/、walk1/、walk2/、restore.log 和对应脚本。重现命令为 `python3 evidence/T-133/red.py`、`bash evidence/T-133/render.sh <新目录名>`、`python3 evidence/T-133/walk-final.py <新目录名>`。走查脚本限定本机验收前的开发库状态和 0.4.7 偏好。首轮异常现场也在本地，不上传屏幕截图。10 MB 开发版已移到废纸篓，无本轮 encopy-* 临时目录。SwiftPM 缓存约 356 MB，紧接着供 T-134 打包。
 
 [PR #211](https://github.com/a1024053774/EnCopy/pull/211)。独立只读复核（same-model review）通过，核对了候选 abb4f39 的签名版辅助功能树、分类结果、下一次启动、对照失败和 0.4.7 发布说明解析。真机完整走查是简体中文纸主题，其余外观有渲染样本。正式包签名、发布链接与安装由 [T-134](T-134-publish-mac.md) 记录。
+
+### 快捷键复测
+
+[PR #211](https://github.com/a1024053774/EnCopy/pull/211) 的评审提出 0.4.7 改键用户仍会看到 ⌥C。签名版 63688a2 在 ⌃⌥B 和取消快捷键两种偏好下分别复现。54069ad 由 AppDelegate 传入已注册的快捷键，未注册时展示菜单项。发布稿明确 ⌥C 为默认值。
+
+用已看过 0.4.7 的隔离开发偏好，执行 `bash evidence/T-133/binding-tests.sh verified custom off standard`。辅助功能树分别显示 ⌃⌥B、显示晾衣绳、⌥C，后面均为 ↓。三轮按钮都只保留目标示例，重启无窗口。测试前发现输入活动的一轮在切换应用前中止，保留日志，空闲后另跑。保留 before-*、verified-*、suite2.log（666 项通过）、build-suite2.log 和 pass4/（28 组主题外观及 4 个中英文改键、无键样本）。不修改用户的登录、快捷键或主题设置。虚拟屏再次关闭，开发副本已清理，安装目录的日常版恢复运行。
+
+结构复核和最终定向验收通过（same-model review）。复核覆盖注册方和窗口的职责边界，逐一比对三种偏好的窗口树和下次启动结果。没有复现其他应用占用快捷键。这里验证提示本身，未为三种设置分别合成全局按键。
