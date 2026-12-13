@@ -1651,7 +1651,9 @@ final class OpenGate: @unchecked Sendable {
         UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
         UserDefaults.standard.set(true, forKey: "soundOff")
         let first = try png("OCR first.png")
-        let second = try png("OCR second.png")
+        // Finder names are indexed before recognition. Only the simulated
+        // OCR output may contain "second", or the wait below ends too early.
+        let second = try png("next.png")
         let calls = NSMutableArray()
         let hanging = SearchIndex(recognitionTimeout: 0.2, firstRecognitionTimeout: 0.2, recognizeImage: { url in
             calls.add(url.lastPathComponent)
