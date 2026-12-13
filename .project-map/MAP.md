@@ -21,7 +21,8 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 
 ## Decisions so far
 
-- [T-126 篮子主线程尖峰](tickets/T-126-basket-stalls.md)：先消除整体退出时无效的绳上搜索，另查偶发延迟。
+- [T-126 篮子主线程尖峰](tickets/T-126-basket-stalls.md)：[T-129](tickets/T-129-end-search.md) 已消除退出时的重复查询。
+- [T-130 扫描等待](tickets/T-130-scan-waits.md)：增大页缓存未能证明能减少长停顿，保留原设置。
 
 - [T-001 在 Tendedero 上改，不从零写](tickets/T-001-fork-tendedero.md): fork 上游 3c5b575；换名换图标，保留 MIT 声明
 - [T-002 全局只占 ⌥C 一个键](tickets/T-002-only-option-c-global.md): 其余键只在绳子打开时有效；去掉 ⌃⌥T、⌃⌥F 和临时借的键
@@ -71,8 +72,8 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 
 | Doc | Covers | Verified |
 | --- | --- | --- |
-| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | 9624a0b |
-| [README.md](../README.md) | `scripts/**`, `Package.swift` | 9624a0b |
-| [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | 9624a0b |
-| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | 9624a0b |
-| [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | 9624a0b |
+| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | 725d8a2 |
+| [README.md](../README.md) | `scripts/**`, `Package.swift` | 725d8a2 |
+| [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | 725d8a2 |
+| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | 725d8a2 |
+| [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | 725d8a2 |
