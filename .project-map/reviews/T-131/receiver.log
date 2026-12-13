@@ -1,0 +1,15 @@
+auto1
+before state true true true 0
+after true true true 1 clipboard true received once true delta 23
+off1
+before state true false true 1
+after true false true 2 clipboard true received once false delta 0
+offcontrol
+before state true false true 2
+after true false true 3 clipboard true received once false delta 0
+clickfilter
+before state true true true 3
+after true true true 4 clipboard true received once true delta 23
+clickcontrol
+before state true true true 4
+after true true true 5 clipboard true received once true delta 24

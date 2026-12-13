@@ -1,0 +1,4 @@
+open median readable, placed (ms) (164.95, 292.79) -> (164.95, 292.79)
+Traceback (most recent call last):
+    assert after[1] <= before[1] * 0.70, "opening did not improve by 30%"
+AssertionError: opening did not improve by 30%
