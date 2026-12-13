@@ -430,6 +430,7 @@ final class OpenGate: @unchecked Sendable {
         try checkLargeTIFF()
         try checkHiddenMouseSkip()
         try checkBasketCache()
+        try checkBasketRefresh()
         try checkProgressiveBasket()
         try checkProgressiveBasketSearch()
         try checkProgressiveLongSearch()
@@ -1337,6 +1338,135 @@ final class OpenGate: @unchecked Sendable {
                   "NoteFolder fast path rejects parent and current directory entries")
     }
 
+
+    func checkBasketRefresh() throws {
+        UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+        let h = History(file: root.appendingPathComponent("refresh.sqlite"))
+        let line = Line(pasteboard: pasteboard, desktop: root, history: h)
+        let now = Date()
+        let notes = NoteFolder.url
+        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+        let urls = try (0..<600).map { i in
+            let url = notes.appendingPathComponent("refresh-\(i).txt")
+            let text = "basket refresh item \(i)"
+            try Data(text.utf8).write(to: url)
+            h.record(url, text: text)
+            h.setUsed(url, now.addingTimeInterval(-Double(max(i, 1))))
+            return url
+        }
+        func finish() throws {
+            for _ in 0..<400 where line.basketFilling { pump(0.01) }
+            try check(!line.basketFilling, "Basket refresh finishes within the deadline")
+        }
+        line.revealed = true
+        line.openBasket()
+        let first = line.basketRows.map(\.url)
+        try finish()
+        try check(!first.isEmpty && first == Array(urls.prefix(first.count)) && line.basketRows.map(\.url) == urls,
+                  "Equal use times keep insertion order on both the first page and the full list")
+        // A suspended scan and a write share one SQLite connection. No
+        // stale row can reappear and neither the insert nor the delete may fail.
+        line.query = "basket"
+        try check(line.basketFilling, "The write overlaps a pending long-word scan")
+        let fresh = notes.appendingPathComponent("new-basket.txt")
+        try Data("basket fresh".utf8).write(to: fresh)
+        h.record(fresh)
+        h.remove(urls[500])
+        try finish()
+        try check(h.contains(fresh) && !h.contains(urls[500]) && line.basketRows.count == 600
+                  && line.basketRows.contains { $0.url == fresh } && !line.basketRows.contains { $0.url == urls[500] },
+                  "A history write during a scan replaces its results without losing either write")
+        line.query = "a"
+        line.kindFilter = .link
+        line.closeBasket()
+        line.kindFilter = nil
+        line.query = "ba 212"
+        line.openBasket()
+        try finish()
+        pump(0.2)
+        try check(line.basketRows.map(\.url) == [urls[212]], "A reopened mixed search wins over pending Tab and text changes")
+        for invalid in [String(repeating: "a ", count: 1100), "abc\u{0}def"] {
+            line.query = invalid
+            try finish()
+            try check(line.basketLoadFailed && line.basketGroups.isEmpty && line.basketPick == nil,
+                      "An invalid SQLite query cannot publish a partial or confirmed-empty answer")
+        }
+        line.query = "ba 212"
+        try finish()
+        try check(!line.basketLoadFailed && line.basketRows.map(\.url) == [urls[212]],
+                  "A valid search after a read error clears the failure")
+        for (index, query) in [(1, ""), (300, "a"), (410, "refresh")] {
+            line.query = query
+            try finish()
+            line.pickBasket(urls[index])
+            line.search.onChange()
+            pump(0.32)
+            try finish()
+            try check(line.basketPick == urls[index], "Index refresh keeps selected row \(index)")
+        }
+        Paster(line: line, isTrusted: { false }, send: { _ in fatalError() }).pastePicked(plain: true)
+        try check(pasteboard.string(forType: .string) == "basket refresh item 410",
+                  "Return after refresh copies the selected deep row into the private pasteboard")
+        line.closeBasket()
+        line.query = ""
+        h.setUsed(fresh, now.addingTimeInterval(-900))
+        for url in urls.prefix(160) { try FileManager.default.removeItem(at: url) }
+        line.openBasket()
+        try check(line.basketRows.first?.url == urls[160], "A missing recent page does not hide older valid notes")
+        try finish()
+        try check(line.basketRows.count == 439, "Missing notes and the reclaimed note stay out of the filled list")
+        line.closeBasket()
+        // Drop changes membership without writing history. Exercise it
+        // while the cursor still excludes the note that was just pasted.
+        guard let reclaimed = line.items.first(where: { $0.url == urls[410] }) else {
+            throw CheckFailed(message: "The pasted note never came back to the line")
+        }
+        line.openBasket()
+        let revision = h.revision
+        line.drop(reclaimed.id, quietly: true)
+        try check(line.basketFilling && h.revision == revision, "Only the line changes during the suspended scan")
+        try finish()
+        try check(line.basketRows.count == 440 && line.basketRows.filter { $0.url == urls[410] }.count == 1,
+                  "The dropped note rejoins the 440 surviving rows exactly once")
+        line.pickBasket(urls[212])
+        h.remove(urls[212])
+        try check(line.basketPick == urls[212] && line.basketPickCard() == nil,
+                  "A removed selection cannot become a paste card while its file still exists")
+        let stack = FileList.make([urls[213], urls[214]])!
+        h.recordFileList(stack)
+        line.refreshBasket()
+        try finish()
+        line.pickBasketFile(urls[213], in: stack)
+        try FileManager.default.removeItem(at: urls[213])
+        try check(line.basketSubPick == urls[213] && line.basketPickCard() == nil,
+                  "A vanished sub-selection never pastes the remaining sibling or the whole stack")
+        let selectedFile = root.appendingPathComponent("selected.pdf")
+        let sibling = root.appendingPathComponent("sibling.pdf")
+        try Data("%PDF selected".utf8).write(to: selectedFile)
+        try Data("%PDF sibling".utf8).write(to: sibling)
+        let pair = FileList.make([selectedFile, sibling])!
+        h.recordFileList(pair)
+        line.refreshBasket()
+        try finish()
+        line.pickBasket(pair)
+        line.toggleBasketStack()
+        line.verticalArrow(1)
+        try check(line.basketPick == pair && line.basketSubPick.map { samePaths([$0], [selectedFile]) } == true,
+                  "The selected file starts in a pair")
+        let fm = FileManager.default
+        let mode = try fm.attributesOfItem(atPath: FileList.folder.path)[.posixPermissions]!
+        try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: FileList.folder.path)
+        let blocked = line.basketPickCard()
+        try fm.setAttributes([.posixPermissions: mode], ofItemAtPath: FileList.folder.path)
+        try check(blocked == nil, "Failing to create a single-file list never pastes the entire pair")
+        try fm.removeItem(at: sibling)
+        line.refreshBasket()
+        try finish()
+        Paster(line: line, isTrusted: { false }, send: { _ in fatalError() }).pastePicked()
+        try check(samePaths(copiedURLs, [selectedFile]),
+                  "The selected file still pastes when only its sibling disappeared")
+        line.closeBasket()
+    }
 
     /// T-121: a long basket shows its first screen before the rest is
     /// assembled; a stale completion never writes back after typing, Tab or close.

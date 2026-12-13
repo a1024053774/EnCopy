@@ -280,116 +280,134 @@ final class History {
             .joined(separator: " ")
     }
 
-    /// One short-word search match with the metadata a first screen needs.
-    struct SearchHit {
-        let url: URL
-        let used: Date
-        let app: String?
-        let text: String
+    /// One cursor for both the first page and the remaining rows. Keep
+    /// non-matches visible to step(): a WHERE instr(...) could scan the
+    /// entire table inside a single sqlite3_step when a word is rare.
+    @MainActor final class BasketScan {
+        private let history: History
+        private let statement: OpaquePointer
+        private let details: OpaquePointer
+        let revision: Int
+
+        fileprivate init(_ history: History, sql: String, params: [String]) throws {
+            self.history = history
+            revision = history.revision
+            let scan = try history.prepare(sql)
+            do {
+                details = try history.prepare("""
+                    SELECT item.path, item.used, item.app, item_text.text
+                    FROM item LEFT JOIN item_text ON item_text.rowid = item.id WHERE item.id = ?
+                    """)
+            } catch {
+                sqlite3_finalize(scan)
+                throw error
+            }
+            statement = scan
+            for (index, value) in params.enumerated() { history.bind(scan, Int32(index + 1), value) }
+        }
+
+        deinit {
+            sqlite3_finalize(details)
+            sqlite3_finalize(statement)
+        }
+
+        enum Step {
+            case skip, end, failed
+            case match(Int64)
+        }
+
+        func step() -> Step {
+            let status = sqlite3_step(statement)
+            if status == SQLITE_DONE { return .end }
+            guard status == SQLITE_ROW else {
+                log.error("Basket scan failed: \(status)")
+                return .failed
+            }
+            guard sqlite3_column_int(statement, 1) != 0 else { return .skip }
+            return .match(sqlite3_column_int64(statement, 0))
+        }
+
+        /// Skip missing files before building URLs and classifying their text.
+        func current(_ id: Int64) throws -> (url: URL, used: Date, app: String?, text: String)? {
+            history.bind(details, 1, id)
+            defer { sqlite3_reset(details) }
+            guard sqlite3_step(details) == SQLITE_ROW, let column = sqlite3_column_text(details, 0) else {
+                throw Failure(message: String(cString: sqlite3_errmsg(history.db)))
+            }
+            let path = String(cString: column)
+            guard access(History.root + path, F_OK) == 0 else { return nil }
+            return (history.absoluteURL(path),
+                    Date(timeIntervalSince1970: sqlite3_column_double(details, 1)),
+                    sqlite3_column_text(details, 2).map { String(cString: $0) },
+                    sqlite3_column_text(details, 3).map { String(cString: $0) } ?? "")
+        }
     }
 
-    /// The first page of a short-word search, newest first. Scanning the
-    /// recency index and stopping after `limit` matches avoids reading and
-    /// ordering every match; long words stay on the FTS path in `search`.
-    /// Returns nil when any word is long, so callers keep the exact old path.
-    func searchFirst(_ words: [String], excluding onLine: Set<String>, limit: Int) -> [SearchHit]? {
-        guard !words.isEmpty, words.allSatisfy({ $0.unicodeScalars.count < 3 }) else { return nil }
-        let keptPaths = onLine.compactMap { path -> String? in
-            path.hasPrefix(Self.root) ? String(path.dropFirst(Self.root.count)) : nil
-        }
-        var conditions = ["item.ttl IS NULL"]
-        if !keptPaths.isEmpty {
-            conditions.append("item.path NOT IN (" + keptPaths.map { _ in "?" }.joined(separator: ",") + ")")
-        }
-        conditions += words.map { _ in "instr(item_text.text, ?) > 0" }
-        let sql = """
-            SELECT item.path, item.used, item.app, item_text.text
-            FROM item CROSS JOIN item_text
-            WHERE item.id = item_text.rowid AND \(conditions.joined(separator: " AND "))
-            ORDER BY item.used DESC, item.id DESC LIMIT ?
-            """
-        guard let stmt = try? prepare(sql) else { return [] }
-        defer { sqlite3_finalize(stmt) }
-        var parameter: Int32 = 1
-        for path in keptPaths { bind(stmt, parameter, path); parameter += 1 }
-        for word in words { bind(stmt, parameter, word); parameter += 1 }
-        bind(stmt, parameter, Int64(limit))
-        var out: [SearchHit] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let path = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }) else { continue }
-            out.append(SearchHit(url: absoluteURL(path),
-                                 used: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1)),
-                                 app: sqlite3_column_text(stmt, 2).map { String(cString: $0) },
-                                 text: sqlite3_column_text(stmt, 3).map { String(cString: $0) } ?? ""))
-        }
-        return out
-    }
-
-    /// The first page of a pure long-word search. FTS already finds long
-    /// trigram words quickly; limiting the answer avoids paying for exact
-    /// totals, kind counts and grouping before the first screen can draw.
-    func searchLongFirst(_ words: [String], excluding onLine: Set<String>, limit: Int) -> [SearchHit]? {
+    func basketScan(_ words: [String], excluding onLine: Set<String>) -> BasketScan? {
         let long = words.filter { $0.unicodeScalars.count >= 3 }
-        guard !long.isEmpty, long.count == words.count else { return nil }
-        let match = ftsMatch(long)
-        let keptPaths = onLine.compactMap { path -> String? in
-            path.hasPrefix(Self.root) ? String(path.dropFirst(Self.root.count)) : nil
+        let short = words.filter { $0.unicodeScalars.count < 3 }
+        var params: [String] = []
+        var tests = ["item.ttl IS NULL"]
+        if !long.isEmpty {
+            // Build the exact trigram hit set once, not one MATCH per item.
+            tests.append("item.id IN (SELECT rowid FROM item_text WHERE item_text MATCH ?)")
+            params.append(ftsMatch(long))
         }
-        var conditions = ["item_text MATCH ?", "item.ttl IS NULL"]
-        if !keptPaths.isEmpty {
-            conditions.append("item.path NOT IN (" + keptPaths.map { _ in "?" }.joined(separator: ",") + ")")
+        for word in short {
+            tests.append("instr(item_text.text, ?) > 0")
+            params.append(word)
         }
+        let paths = onLine.filter { $0.hasPrefix(Self.root) }.map { String($0.dropFirst(Self.root.count)) }
+        if !paths.isEmpty {
+            tests.append("item.path NOT IN (" + paths.map { _ in "?" }.joined(separator: ",") + ")")
+            params += paths
+        }
+        // Preserve the old stable kept() order for ties; search has always
+        // used newest id first. Both phases consume this same ordering.
+        // Only sort ids and match flags. Sorting a large tie must not read
+        // every note body, and cached rows already have all their details.
+        let textJoin = short.isEmpty ? "" : "LEFT JOIN item_text ON item_text.rowid = item.id"
         let sql = """
-            SELECT item.path, item.used, item.app, item_text.text
-            FROM item_text JOIN item ON item.id = item_text.rowid
-            WHERE \(conditions.joined(separator: " AND "))
-            ORDER BY item.used DESC, item.id DESC LIMIT ?
+            SELECT item.id, \(tests.joined(separator: " AND "))
+            FROM item \(textJoin)
+            ORDER BY item.used DESC, item.id \(words.isEmpty ? "ASC" : "DESC")
             """
-        guard let stmt = try? prepare(sql) else { return nil }
-        defer { sqlite3_finalize(stmt) }
-        bind(stmt, 1, match)
-        var parameter: Int32 = 2
-        for path in keptPaths { bind(stmt, parameter, path); parameter += 1 }
-        bind(stmt, parameter, Int64(limit))
-        var out: [SearchHit] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let path = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }) else { continue }
-            out.append(SearchHit(url: absoluteURL(path),
-                                 used: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1)),
-                                 app: sqlite3_column_text(stmt, 2).map { String(cString: $0) },
-                                 text: sqlite3_column_text(stmt, 3).map { String(cString: $0) } ?? ""))
+        do {
+            return try BasketScan(self, sql: sql, params: params)
+        } catch {
+            log.error("Cannot start basket scan: \(error.localizedDescription, privacy: .public)")
+            return nil
         }
-        return out
     }
 
     /// Which of these few line URLs match a search, using the same SQLite
     /// text tests as the basket page. Returning the caller's URLs keeps URL
     /// identity exactly as the full search does.
-    func matchingHistoryItems(_ words: [String], among urls: [URL]) -> Set<URL>? {
-        guard !words.isEmpty else { return nil }
+    func matchingHistoryItems(_ words: [String], among urls: [URL]) -> [URL: Date] {
+        guard !words.isEmpty else { return [:] }
         let long = words.filter { $0.unicodeScalars.count >= 3 }
         let short = words.filter { $0.unicodeScalars.count < 3 }
         let byPath = Dictionary(urls.map { ($0.standardizedFileURL.path, $0) }, uniquingKeysWith: { first, _ in first })
         let paths = urls.compactMap { relativePath($0) }
-        guard !paths.isEmpty else { return [] }
+        guard !paths.isEmpty else { return [:] }
         var conditions = ["item.path IN (" + paths.map { _ in "?" }.joined(separator: ",") + ")"]
         if !long.isEmpty { conditions.append("item_text MATCH ?") }
         conditions += short.map { _ in "instr(item_text.text, ?) > 0" }
         let sql = """
-            SELECT item.path FROM item CROSS JOIN item_text
+            SELECT item.path, item.used FROM item CROSS JOIN item_text
             WHERE item.id = item_text.rowid AND \(conditions.joined(separator: " AND "))
             """
-        guard let stmt = try? prepare(sql) else { return [] }
+        guard let stmt = try? prepare(sql) else { return [:] }
         defer { sqlite3_finalize(stmt) }
         var parameter: Int32 = 1
         for path in paths { bind(stmt, parameter, path); parameter += 1 }
         if !long.isEmpty { bind(stmt, parameter, ftsMatch(long)); parameter += 1 }
         for word in short { bind(stmt, parameter, word); parameter += 1 }
-        var out: Set<URL> = []
+        var out: [URL: Date] = [:]
         while sqlite3_step(stmt) == SQLITE_ROW {
             guard let path = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }),
                   let url = byPath[Self.root + path] else { continue }
-            out.insert(url)
+            out[url] = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1))
         }
         return out
     }
@@ -398,32 +416,6 @@ final class History {
     func kept() -> [Kept] {
         guard let stmt = try? prepare("SELECT path, used, shrunk, app FROM item WHERE ttl IS NULL") else { return [] }
         defer { sqlite3_finalize(stmt) }
-        var out: [Kept] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let path = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }) else { continue }
-            let app = sqlite3_column_text(stmt, 3).map { String(cString: $0) }
-            out.append(Kept(path: Self.root + path, url: absoluteURL(path), used: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1)),
-                            shrunk: sqlite3_column_int(stmt, 2) != 0, app: app))
-        }
-        return out
-    }
-
-    /// The newest kept items off the line, without reading every row. The
-    /// `item_used` index makes this a first-page query rather than a full
-    /// sort of the history.
-    func keptFirst(limit: Int, excluding onLine: Set<String>) -> [Kept] {
-        let keptPaths = onLine.compactMap { path -> String? in
-            path.hasPrefix(Self.root) ? String(path.dropFirst(Self.root.count)) : nil
-        }
-        var sql = "SELECT path, used, shrunk, app FROM item WHERE ttl IS NULL"
-        if !keptPaths.isEmpty {
-            sql += " AND path NOT IN (" + keptPaths.map { _ in "?" }.joined(separator: ",") + ")"
-        }
-        sql += " ORDER BY used DESC, id DESC LIMIT ?"
-        guard let stmt = try? prepare(sql) else { return [] }
-        defer { sqlite3_finalize(stmt) }
-        for (index, path) in keptPaths.enumerated() { bind(stmt, Int32(index + 1), path) }
-        bind(stmt, Int32(keptPaths.count + 1), Int64(limit))
         var out: [Kept] = []
         while sqlite3_step(stmt) == SQLITE_ROW {
             guard let path = sqlite3_column_text(stmt, 0).map({ String(cString: $0) }) else { continue }
@@ -678,8 +670,10 @@ final class History {
             conditions.append("instr(item_text.text, ?) > 0")
             params.append(word)
         }
+        // Start with the text scan. Otherwise the basket recency index can
+        // turn a full short-word search into a random FTS lookup per row.
         let sql = """
-            SELECT item.path, item_text.text FROM item_text JOIN item ON item.id = item_text.rowid
+            SELECT item.path, item_text.text FROM item_text CROSS JOIN item ON item.id = item_text.rowid
             WHERE \(conditions.joined(separator: " AND "))
             ORDER BY item.used DESC, item.id DESC
             """

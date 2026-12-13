@@ -187,6 +187,7 @@
 "Open the basket" = "Open the basket";
 "%d items" = "%d items";
 "Nothing on the line or in the basket matches" = "Nothing on the line or in the basket matches";
+"Could not load the basket" = "Could not load the basket";
 "The basket is empty" = "The basket is empty";
 "Type to search the line and the basket" = "Type to search the line and the basket";
 "On the line" = "On the line";
