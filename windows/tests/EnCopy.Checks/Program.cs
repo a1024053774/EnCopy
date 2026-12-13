@@ -4023,6 +4023,8 @@ public static class Program
                 "Windows timings for search and cleanup preview are visible");
             Check(VisualContainsText(window, "−45%") && VisualContainsText(window, "−40%"),
                 "Reductions use the unrounded medians for both operations");
+            Check(VisualContainsText(window, language == "en" ? "Paged search" : "分页搜索") &&
+                VisualContainsText(window, "200"), "Search timings identify the limited page of results");
             Check(VisualContainsText(window, language == "en" ? "Cleanup preview" : "清理预览"),
                 "Preview timings are labeled in the selected language");
             if (previewDir is not null) SaveVisualPng(window, 420, 360, Path.Combine(previewDir, $"speed-{language}.png"));

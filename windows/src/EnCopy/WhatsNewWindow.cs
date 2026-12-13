@@ -36,7 +36,7 @@ public sealed class WhatsNewWindow : Window
                 FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = ink
             });
             var accent = ThemePalette.Brush(ThemePalette.PickedColor(currentTheme));
-            AddComparison(Localization.L("Search for “a”"), 71.816, 39.704);
+            AddComparison(Localization.L("Paged search for “a” (up to 200 results)"), 71.816, 39.704);
             AddComparison(Localization.L("Cleanup preview"), 1007.438, 601.043);
             panel.Children.Add(new TextBlock
             {
