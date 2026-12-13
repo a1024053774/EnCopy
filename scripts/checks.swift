@@ -494,6 +494,24 @@ final class OpenGate: @unchecked Sendable {
         try checkFastCopies()
         try checkWhatsNewWindows()
         try checkWhatsNew047()
+        try checkWhatsNew048()
+    }
+
+    func checkWhatsNew048() throws {
+        let name = "local.encopy.checks.whatsnew-048"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        defer { d.removePersistentDomain(forName: name) }
+        try check(WhatsNew.onLaunch(current: "0.4.8", defaults: d) == nil, "A fresh install skips the basket demo")
+        d.set("0.4.7", forKey: WhatsNew.seenKey)
+        let news = WhatsNew.onLaunch(current: "0.4.8", defaults: d)
+        try check(news?.showsBasket == true && news?.theme == nil && news?.link == nil
+                  && news?.points.isEmpty == false, "Updating from 0.4.7 to 0.4.8 offers a basket demo without changing themes")
+        try check(WhatsNew.onLaunch(current: "0.4.8", defaults: d) == nil, "The next launch skips the basket demo")
+        d.set("0.4.3", forKey: WhatsNew.seenKey)
+        try check(WhatsNew.onLaunch(current: "0.4.8", defaults: d)?.showsBasket == true, "Skipping releases still shows the demo")
+        d.set("0.5.0", forKey: WhatsNew.seenKey)
+        try check(WhatsNew.onLaunch(current: "0.4.8", defaults: d) == nil, "A downgrade skips the basket demo")
     }
 
     /// 0.4.7 tells returning users about the OCR, speed, power and TIFF fixes

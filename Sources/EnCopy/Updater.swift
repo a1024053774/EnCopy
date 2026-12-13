@@ -326,6 +326,7 @@ enum WhatsNew {
         let theme: Theme?
         /// A page to offer, opened in the browser: the button's title and where it goes.
         var link: Link? = nil
+        var showsBasket = false
     }
 
     struct Link: Equatable {
@@ -337,7 +338,10 @@ enum WhatsNew {
     static let windowsRelease = URL(string: "https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows")!
 
     static var entries: [String: Entry] {
-        ["0.4.7": Entry(points: [L("Text recognition no longer gets stuck: screenshots after a stuck one can be found by the words in them again."),
+        ["0.4.8": Entry(points: [L("Your basket now matches all seven themes. The stripe marks the selected item."),
+                                 L("Long history? Start searching or picking from the first batch while the counts fill in.")],
+                        theme: nil, showsBasket: true),
+         "0.4.7": Entry(points: [L("Text recognition no longer gets stuck: screenshots after a stuck one can be found by the words in them again."),
                                  L("With a long history, bringing down the line, searching and opening the basket are faster."),
                                  L("The line uses less power while tucked away."),
                                  L("Large TIFF pictures can be kept now.")],
