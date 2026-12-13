@@ -1,0 +1,12 @@
+cache 2000 龘 rows 50000 hits 0 ms 298.35 worst32 1.32 misses 45993 cacheMiB 8.35
+cache 2000 a rows 50000 hits 47937 ms 281.49 worst32 0.78 misses 45246 cacheMiB 8.35
+cache -16384 龘 rows 50000 hits 0 ms 276.28 worst32 1.03 misses 2597 cacheMiB 16.57
+cache -16384 a rows 50000 hits 47937 ms 248.75 worst32 0.52 misses 956 cacheMiB 16.57
+cache -16384 龘 rows 50000 hits 0 ms 271.34 worst32 0.87 misses 691 cacheMiB 16.57
+cache -16384 a rows 50000 hits 47937 ms 240.82 worst32 0.54 misses 661 cacheMiB 16.57
+cache 2000 龘 rows 50000 hits 0 ms 284.96 worst32 0.74 misses 45137 cacheMiB 8.35
+cache 2000 a rows 50000 hits 47937 ms 270.37 worst32 0.62 misses 45199 cacheMiB 8.35
+cache 2000 龘 rows 50000 hits 0 ms 317.47 worst32 2.19 misses 45165 cacheMiB 8.35
+cache 2000 a rows 50000 hits 47937 ms 318.63 worst32 1.26 misses 45299 cacheMiB 8.35
+cache -16384 龘 rows 50000 hits 0 ms 295.22 worst32 0.71 misses 2617 cacheMiB 16.57
+cache -16384 a rows 50000 hits 47937 ms 270.56 worst32 0.60 misses 899 cacheMiB 16.57
