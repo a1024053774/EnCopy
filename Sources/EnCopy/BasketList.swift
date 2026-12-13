@@ -31,6 +31,82 @@ struct BasketHandle: View {
     }
 }
 
+/// The tray stays opaque underneath the pinned date and the slips of paper.
+/// Its contrast follows the paper stock, independently of the desktop.
+extension Theme {
+    var basketSurface: Color {
+        switch self {
+        case .paper: Color(red: 0.95, green: 0.93, blue: 0.88)
+        case .pixel: Color(red: 0.78, green: 0.85, blue: 0.93)
+        case .skeuo: Color(red: 0.87, green: 0.81, blue: 0.70)
+        case .minimal: Color(white: 0.96)
+        case .neon: Color(red: 0.045, green: 0.04, blue: 0.105)
+        case .washi: Color(red: 0.96, green: 0.91, blue: 0.87)
+        case .christmas: Color(red: 0.89, green: 0.94, blue: 0.89)
+        }
+    }
+
+    var basketAccent: Color {
+        switch self {
+        case .paper: Color(red: 0.55, green: 0.29, blue: 0.05)
+        case .pixel: Color(red: 0.10, green: 0.17, blue: 0.30)
+        case .skeuo: Color(red: 0.36, green: 0.21, blue: 0.12)
+        case .minimal: Color(white: 0.15)
+        case .neon: Color(red: 0.35, green: 0.95, blue: 1)
+        case .washi: Color(red: 0.59, green: 0.21, blue: 0.22)
+        case .christmas: Self.christmasGreen
+        }
+    }
+
+    var basketCorner: CGFloat { self == .pixel ? 0 : max(10, corner + 6) }
+}
+
+/// A single binding along the top, leaving the individual cards undecorated.
+struct BasketTray: View {
+    let theme: Theme
+
+    var body: some View {
+        let edge = theme.basketAccent
+        let shape = RoundedRectangle(cornerRadius: theme.basketCorner, style: .continuous)
+        ZStack(alignment: .top) {
+            theme.basketSurface
+            switch theme {
+            case .pixel:
+                Rectangle().fill(edge).frame(height: 5)
+            case .paper, .skeuo:
+                if theme == .skeuo {
+                    LinearGradient(colors: [.white.opacity(0.35), .clear, .black.opacity(0.08)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+                Canvas { context, size in
+                    var rule = Path()
+                    rule.move(to: CGPoint(x: 0, y: 0.5))
+                    rule.addLine(to: CGPoint(x: size.width, y: 0.5))
+                    context.stroke(rule, with: .color(edge.opacity(0.45)),
+                                   style: StrokeStyle(lineWidth: 1, dash: [theme == .paper ? 3 : 5, 3]))
+                }.frame(height: 1).padding(.top, 5)
+            case .minimal:
+                EmptyView()
+            case .neon:
+                LinearGradient(colors: [edge, theme.picked], startPoint: .leading, endPoint: .trailing)
+                    .frame(height: 2).shadow(color: edge, radius: 6)
+            case .washi:
+                HStack(spacing: 5) {
+                    ForEach(0..<9, id: \.self) { _ in
+                        Rectangle().fill(theme.picked.opacity(0.45)).frame(width: 4, height: 8).rotationEffect(.degrees(25))
+                    }
+                }.background(theme.picked.opacity(0.22))
+            case .christmas:
+                VStack(spacing: 1) {
+                    Rectangle().fill(Theme.christmasRed).frame(height: 3)
+                    Rectangle().fill(edge).frame(height: 2)
+                }
+            }
+        }
+        .clipShape(shape)
+    }
+}
+
 /// The whole basket as a list under the search field (T-044): newest first,
 /// in groups by day and then by month, all the way back.
 struct BasketListView: View {
@@ -61,26 +137,22 @@ struct BasketListView: View {
                         } header: {
                             HStack {
                                 Text(group.title)
-                                Spacer()
+                                Rectangle().fill(line.theme.basketAccent.opacity(0.22)).frame(height: 1)
                                 Text(line.basketFilling ? "…" : (group.rows.count == 1 ? L("1 item") : String(format: L("%d items"), group.rows.count))).monospacedDigit()
                             }
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 14).padding(.vertical, 5)
-                            .background(.regularMaterial)
+                            .font(line.theme.font(11, bold: true))
+                            .foregroundStyle(line.theme.basketAccent)
+                            .padding(.horizontal, 16).frame(height: 27)
+                            .background(line.theme.basketSurface)
                         }
                     }
                     if line.basketLoadFailed {
-                        Text(L("Could not load the basket"))
-                            .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 30)
+                        message("exclamationmark.triangle", L("Could not load the basket"))
                     } else if line.basketGroups.isEmpty && line.basketFilling {
                         ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 30)
                     } else if line.basketGroups.isEmpty {
-                        Text(line.isSearching ? L("Nothing on the line or in the basket matches") : L("The basket is empty"))
-                            .font(.system(size: 13))
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 30)
+                        message(line.isSearching ? "magnifyingglass" : "basket",
+                                line.isSearching ? L("Nothing on the line or in the basket matches") : L("The basket is empty"))
                     }
                 }
             }
@@ -93,6 +165,16 @@ struct BasketListView: View {
                 proxy.scrollTo(file, anchor: nil)
             }
         }
+    }
+
+    private func message(_ symbol: String, _ text: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: symbol).font(.system(size: 24)).accessibilityHidden(true)
+            Text(text).font(line.theme.font(13))
+        }
+        .foregroundStyle(line.theme.basketAccent)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 44)
     }
 }
 
@@ -110,12 +192,21 @@ private struct BasketRowView: View {
         let summary = line.basketSummary(row.url)
         HStack(spacing: 10) {
             // What it is, first and the same width on every row (T-047).
-            KindTag(tag: line.tag(of: row.url))
-                .frame(width: 50, alignment: .leading)
+            let tag = line.tag(of: row.url)
+            HStack(spacing: 5) {
+                Image(systemName: KindTag.symbol(tag))
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(KindTag.color(tag))
+                    .frame(width: 15)
+                Text(KindTag.label(tag)).font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(ink(card).opacity(0.84))
+            }
+            .fixedSize()
+            .frame(width: 54, alignment: .leading)
             leading(card)
             VStack(alignment: .leading, spacing: 2) {
                 Text(summary.title)
-                    .font(theme.font(12.5, bold: card != .code, code: card == .code || card == .link))
+                    .font(theme.font(13, bold: card != .code, code: card == .code || card == .link))
                     .foregroundStyle(ink(card))
                     .lineLimit(1)
                 if let detail = summary.detail {
@@ -159,29 +250,29 @@ private struct BasketRowView: View {
             }
             .frame(width: 16, height: 16)
             Text(Self.time(row.used))
-                .font(theme.font(10.5, code: true).monospacedDigit())
+                .font(theme.font(11, code: true).monospacedDigit())
                 .foregroundStyle(soft(card))
                 .frame(width: 74, alignment: .trailing)
         }
-        .padding(.leading, card == .code ? 18 : 12).padding(.trailing, card == .code ? 18 : 12)
+        .padding(.horizontal, 14)
         .padding(.vertical, 7)
         .frame(minHeight: 46)
         .background(PaperStrip(theme: theme, card: card))
         .overlay {
             if picked {
-                RoundedRectangle(cornerRadius: max(3, theme.corner), style: .continuous)
-                    .strokeBorder(theme.picked, lineWidth: theme.pickedWidth + 1)
+                RoundedRectangle(cornerRadius: theme.corner, style: .continuous)
+                    .strokeBorder(theme.picked, lineWidth: theme == .pixel ? 3 : 1.5)
             }
         }
-        // The pick is pulled a little out of the pile, with a deeper shadow;
-        // the rest sit back. A receipt's own amber edge alone would look the
-        // same as the pick's edge (seen on the walk).
-        .shadow(color: .black.opacity(picked ? 0.35 : 0), radius: picked ? 6 : 0, y: picked ? 3 : 0)
-        .offset(x: picked ? 5 : 0)
-        .opacity(row.moved ? (picked ? 0.6 : 0.45) : picked ? 1 : 0.86)
+        .overlay(alignment: .leading) {
+            if picked {
+                RoundedRectangle(cornerRadius: theme == .pixel ? 0 : 2)
+                    .fill(theme.picked).frame(width: 4, height: 22).padding(.leading, 4)
+            }
+        }
+        .opacity(row.moved ? (picked ? 0.7 : 0.52) : 1)
         .saturation(row.moved ? 0 : 1)
-        .animation(Motion.reduced ? nil : .spring(response: 0.22, dampingFraction: 0.8), value: picked)
-        .padding(.horizontal, 10).padding(.vertical, 3)
+        .padding(.horizontal, 12).padding(.vertical, 3)
     }
 
     /// A picture shows a small polaroid of itself; a file its icon.
@@ -248,7 +339,7 @@ private struct PaperStrip: View {
 
     var body: some View {
         if theme == .paper {
-            let shape = RoundedRectangle(cornerRadius: 3, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: theme.corner, style: .continuous)
             ZStack {
                 switch card {
                 case .text:
@@ -275,7 +366,8 @@ private struct PaperStrip: View {
             .shadow(color: .black.opacity(0.14), radius: 2, y: 1)
         } else {
             ThemeCardBackground(theme: theme, card: card, decorated: false)
-                .shadow(color: theme.shadow(hovering: false).0.opacity(0.6), radius: 2, y: 1)
+                .shadow(color: theme.shadow(hovering: false).0.opacity(0.55),
+                        radius: theme == .pixel ? 0 : 2, y: theme == .pixel ? 2 : 1)
         }
     }
 
@@ -368,27 +460,32 @@ struct BasketKindChips: View {
             chip(.link, L("Links"), line.basketKindCounts[.link] ?? 0, color: KindTag.color(.link))
             chip(.image, L("Images"), line.basketKindCounts[.image] ?? 0, color: KindTag.color(.image))
             chip(.file, L("Files"), line.basketKindCounts[.file] ?? 0, color: KindTag.color(.file))
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)
     }
 
     private func chip(_ kind: Line.Kind?, _ title: String, _ count: Int, color: Color) -> some View {
         let on = line.kindFilter == kind
+        let theme = line.theme
+        let ink = on ? (theme == .neon ? theme.basketSurface : Color.white) : theme.ink(.text)
+        let shape = RoundedRectangle(cornerRadius: theme == .pixel ? 0 : 6, style: .continuous)
         return Button(action: { line.kindFilter = kind }) {
             HStack(spacing: 5) {
                 if kind != nil { Circle().fill(color).frame(width: 6, height: 6) }
-                Text(title).font(.system(size: 11.5, weight: .semibold))
-                Text(line.basketLoadFailed ? "—" : line.basketFilling ? "…" : "\(count)").font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(on ? Color.white.opacity(0.85) : Color.secondary)
+                Text(title).font(theme.font(11.5, bold: true))
+                Text(line.basketLoadFailed ? "—" : line.basketFilling ? "…" : "\(count)")
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(ink.opacity(on ? 0.92 : 0.72))
             }
-            .foregroundStyle(on ? Color.white : Color.primary)
-            .padding(.horizontal, 9).padding(.vertical, 4)
-            .background(Capsule().fill(on ? Color.accentColor : Color.primary.opacity(0.08)))
-            .contentShape(Capsule())
+            .lineLimit(1)
+            .minimumScaleFactor(0.88)
+            .foregroundStyle(ink)
+            .padding(.horizontal, 6).frame(maxWidth: .infinity).frame(height: 26)
+            .background(shape.fill(on ? theme.basketAccent : .clear))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .opacity(count == 0 && !on ? 0.45 : 1)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -410,10 +507,10 @@ private struct StackFileRow: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(picked ? 0.12 : 0.04)))
+        .background(RoundedRectangle(cornerRadius: theme.corner).fill(theme.fill(.file)))
         .overlay {
             if picked {
-                RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(theme.picked, lineWidth: 2)
+                RoundedRectangle(cornerRadius: theme.corner, style: .continuous).strokeBorder(theme.picked, lineWidth: 2)
             }
         }
         .padding(.leading, 74).padding(.trailing, 14).padding(.vertical, 2)
