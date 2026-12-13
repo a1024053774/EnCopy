@@ -35,6 +35,9 @@ private struct WhatsNewView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if entry.showsSpeed {
+                BasketTimings()
+            }
             if entry.showsBasket {
                 BasketPreview(theme: current, shortcut: shortcut)
             }
@@ -70,6 +73,49 @@ private struct WhatsNewView: View {
         }
         .padding(24)
         .frame(width: 420)
+    }
+}
+
+/// Recorded on the same Mac before and after the work shipped in 0.4.8 (T-135).
+private struct BasketTimings: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L("A faster basket since 0.4.8")).font(.headline)
+            HStack(spacing: 20) {
+                comparison(L("Open basket"), before: 293, after: 93)
+                comparison(L("Search for “3”"), before: 339, after: 72)
+            }
+            Text(L("50,000 sample notes · Median of 3 runs from key press to first row in place."))
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func comparison(_ title: String, before: Int, after: Int) -> some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text(title)
+                Spacer(minLength: 2)
+                Text("−\(Int((100 * (1 - Double(after) / Double(before))).rounded()))%")
+                    .monospacedDigit()
+            }
+            .font(.system(size: 13, weight: .semibold))
+            bar(L("Before"), before, color: .secondary.opacity(0.55))
+            bar(L("After"), after, color: .accentColor)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func bar(_ label: String, _ ms: Int, color: Color) -> some View {
+        HStack(spacing: 5) {
+            Text(label).frame(width: 40, alignment: .leading)
+            GeometryReader { area in
+                Capsule().fill(color).frame(width: area.size.width * CGFloat(ms) / 340)
+            }
+            .frame(height: 7)
+            Text(verbatim: "\(ms) ms").monospacedDigit().frame(width: 48, alignment: .trailing)
+        }
+        .font(.system(size: 12))
     }
 }
 

@@ -300,3 +300,9 @@
 "Long history? Start searching or picking from the first batch while the counts fill in." = "历史再长，也能先看第一批。件数显示「…」时，就可以搜索和挑选。";
 "Try a filter in this sample basket" = "示例 · 点分类试试";
 "Meet at the bookshop" = "周六下午，书店见";
+"A faster basket since 0.4.8" = "0.4.8 里的篮子，快了多少？";
+"Open basket" = "打开篮子";
+"Search for “3”" = "搜索「3」";
+"Before" = "优化前";
+"After" = "优化后";
+"50,000 sample notes · Median of 3 runs from key press to first row in place." = "5 万条模拟笔记 · 从按键到首行就位，取 3 次测试的中位数。";
