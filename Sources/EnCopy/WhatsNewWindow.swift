@@ -9,13 +9,13 @@ final class WhatsNewWindow {
     static let shared = WhatsNewWindow()
     private var window: NSWindow?
 
-    func show(_ entry: WhatsNew.Entry, version: String, current: Theme, putOn: @escaping (Theme) -> Void) {
+    func show(_ entry: WhatsNew.Entry, version: String, current: Theme, shortcut: Shortcut?, putOn: @escaping (Theme) -> Void) {
         window?.close()
         let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.title = String(format: L("New in EnCopy %@"), version)
         w.isReleasedWhenClosed = false
         w.contentView = NSHostingView(rootView: WhatsNewView(
-            entry: entry, current: current,
+            entry: entry, current: current, shortcut: shortcut,
             putOn: { [weak w] theme in putOn(theme); w?.close() },
             close: { [weak w] in w?.close() }))
         w.setContentSize(w.contentView?.fittingSize ?? NSSize(width: 420, height: 360))
@@ -29,13 +29,14 @@ final class WhatsNewWindow {
 private struct WhatsNewView: View {
     let entry: WhatsNew.Entry
     let current: Theme
+    let shortcut: Shortcut?
     let putOn: (Theme) -> Void
     let close: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if entry.showsBasket {
-                BasketPreview(theme: current)
+                BasketPreview(theme: current, shortcut: shortcut)
             }
             if let theme = entry.theme {
                 ThemeScene(theme: theme, width: 372, height: 104, scale: 1.7)
@@ -75,6 +76,7 @@ private struct WhatsNewView: View {
 /// A tiny basket with its own filter. No Line, history or pasteboard.
 private struct BasketPreview: View {
     let theme: Theme
+    let shortcut: Shortcut?
     @State private var filter: Line.Kind?
 
     var body: some View {
@@ -83,7 +85,11 @@ private struct BasketPreview: View {
                 Label(L("Open the basket"), systemImage: "basket")
                     .font(.headline)
                 Spacer()
-                key("⌥C")
+                if let shortcut {
+                    key(shortcut.display)
+                } else {
+                    Label(L("Show line"), systemImage: "menubar.rectangle").font(.callout)
+                }
                 Image(systemName: "arrow.right").font(.caption).foregroundStyle(.secondary)
                 key("↓")
             }

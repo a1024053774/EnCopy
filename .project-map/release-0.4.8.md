@@ -1,6 +1,6 @@
 ## 新东西
 
-- **篮子换上了你选的主题。** 按 ⌥C，再按 ↓ 打开篮子。筛选按钮和日期条都跟着七套主题换装，左边的色条标出你选中的那件。
+- **篮子换上了你选的主题。** 用你的快捷键（默认 ⌥C）叫出绳子，再按 ↓ 打开篮子。筛选按钮和日期条都跟着七套主题换装，左边的色条标出你选中的那件。
 - **历史很长，也能先挑。** 打开篮子或搜索时，先显示第一批结果。件数还显示「…」时就能继续输入、选择和贴回。结果补齐时，仍在列表里的选择会保留。
 
 ## 试试新版篮子
@@ -19,6 +19,6 @@
 
 ## New in 0.4.8
 
-Press ⌥C, then ↓ to open the basket. It now matches all seven themes. A stripe marks the selected item. Start picking or searching while the rest of a long history loads. In the welcome window after updating, try Links, then All. The sample uses built-in items and leaves your clipboard alone.
+Bring down the line with your shortcut (⌥C by default), then press ↓ to open the basket. It now matches all seven themes. A stripe marks the selected item. Start picking or searching while the rest of a long history loads. In the welcome window after updating, try Links, then All. The sample uses built-in items and leaves your clipboard alone.
 
 Update from the menu bar or drag EnCopy from `EnCopy.dmg` into Applications. If you have 0.4.1 or earlier, quit the old app and install manually. Requires macOS 14 or later on Apple silicon or Intel. This release is not notarized. If macOS blocks the first launch, go to System Settings → Privacy & Security → Open Anyway.
