@@ -495,6 +495,25 @@ final class OpenGate: @unchecked Sendable {
         try checkWhatsNewWindows()
         try checkWhatsNew047()
         try checkWhatsNew048()
+        try checkWhatsNew050()
+    }
+
+    func checkWhatsNew050() throws {
+        let name = "local.encopy.checks.whatsnew-050"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        defer { d.removePersistentDomain(forName: name) }
+        try check(WhatsNew.onLaunch(current: "0.5.0", defaults: d) == nil, "A first install skips the speed comparison")
+        for previous in ["0.4.8", "0.4.5"] {
+            d.set(previous, forKey: WhatsNew.seenKey)
+            let news = WhatsNew.onLaunch(current: "0.5.0", defaults: d)
+            try check(news?.showsSpeed == true && news?.showsBasket == true && news?.theme == nil,
+                      "Updating from \(previous) to 0.5.0 shows basket timings and the sample")
+            try check(WhatsNew.onLaunch(current: "0.5.0", defaults: d) == nil, "The speed comparison appears only once")
+        }
+        d.set("0.6.0", forKey: WhatsNew.seenKey)
+        try check(WhatsNew.onLaunch(current: "0.5.0", defaults: d) == nil && WhatsNew.entries["0.4.8"]?.showsSpeed == false,
+                  "Downgrading and the old basket demo never show the comparison")
     }
 
     func checkWhatsNew048() throws {
