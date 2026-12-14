@@ -35,6 +35,7 @@ final class SearchBar: NSObject, NSWindowDelegate {
     /// A key of your own (T-085): what it is the key of, for the pick.
     var onAction: (LineAction) -> Void = { _ in }
 
+    fileprivate func resumeTyping() { line.resumeBasketTyping() }
     var screen: NSScreen? { panel.screen }
     var isShown: Bool { panel.isVisible }
     /// Whether `window` is the search field's own panel.
@@ -211,6 +212,10 @@ private final class SearchPanel: NSPanel {
     override func cancelOperation(_ sender: Any?) { onEscape() }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, let editor = firstResponder as? NSTextView,
+           editor.bounds.contains(editor.convert(event.locationInWindow, from: nil)) {
+            owner?.resumeTyping()
+        }
         if event.type == .keyDown {
             let taken = MainActor.assumeIsolated {
                 let editor = firstResponder as? NSTextView

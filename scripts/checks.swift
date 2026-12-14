@@ -1421,6 +1421,30 @@ final class OpenGate: @unchecked Sendable {
         try check(line.basketPick == first && !space(), "A second search word can start with a space")
         line.pickBasket(stack)
         try check(space() && looks == 2, "Selection after searching opts in to preview")
+        let display = ProcessInfo.processInfo.environment["ENCOPY_CHECKS_SCREEN"]
+        let screen = NSScreen.screens.first { $0.localizedName == display } ?? NSScreen.screens.first!
+        bar.show(below: NSRect(x: screen.frame.midX - 350, y: screen.frame.maxY - 160, width: 700, height: 120))
+        pump(0.2)
+        guard let panel = NSApp.windows.first(where: { bar.owns($0) }),
+              let editor = panel.firstResponder as? NSTextView, editor.string == "lake" else {
+            throw CheckFailed(message: "No active search editor")
+        }
+        line.pickBasket(first)
+        pump(0.1)
+        try check(line.basketPick == first && line.spacePreviews && line.query == "lake",
+                  "Selecting the matching picture gives Space to preview before clicking back")
+        let point = editor.convert(NSPoint(x: editor.bounds.maxX - 6, y: editor.bounds.midY), to: nil)
+        func click(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        NSApp.postEvent(click(.leftMouseUp), atStart: true)
+        panel.sendEvent(click(.leftMouseDown))
+        pump(0.04)
+        try check(editor.selectedRange() == NSRange(location: 4, length: 0) && !space() && looks == 2,
+                  "Clicking back at the end of a search gives Space to the next word")
+        bar.hide()
+        line.pickBasket(stack)
         try check(line.basketPreviewURL() == photo, "Preview resolves the first file instead of the internal list")
         try check(line.basketPreviewURL(step: 1) == pdf && line.basketSubPick == pdf, "Down skips a missing stack member and selects the document")
         try check(line.basketPreviewURL(step: 1) == nil && line.basketSubPick == pdf, "Down at the last file keeps its selection")

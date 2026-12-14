@@ -734,7 +734,10 @@ final class Line: ObservableObject {
     }
 
     // A match selected automatically while typing must not eat the next word.
-    private var pickedAfterTyping = false
+    @Published private var pickedAfterTyping = false
+    func resumeBasketTyping() {
+        if pickedAfterTyping { pickedAfterTyping = false }
+    }
     var basketHasPreview: Bool { basketOpen && basketPick.map { !isText($0) } == true }
     var spacePreviews: Bool { basketHasPreview && (query.isEmpty || pickedAfterTyping) }
 
