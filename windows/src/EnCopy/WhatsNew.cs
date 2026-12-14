@@ -7,11 +7,18 @@ public static class WhatsNew
 {
     public sealed record Entry(IReadOnlyList<string> Points, LineTheme? Theme)
     {
+        public bool ShowPreview { get; init; }
         public bool ShowTimings { get; init; }
     }
 
     public static IReadOnlyDictionary<string, Entry> Entries => new Dictionary<string, Entry>
     {
+        ["0.5.1"] = new Entry(
+            [
+                Localization.L("Select a picture in the basket to see it on the left. Press Space to preview a file and ↑ or ↓ to browse."),
+                Localization.L("Updates now install in a new folder. Your old copy and the files next to it stay in place.")
+            ],
+            null) { ShowPreview = true },
         ["0.5.0"] = new Entry(
             [
                 Localization.L("Pinyin search waits until you choose the characters."),

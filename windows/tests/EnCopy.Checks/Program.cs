@@ -61,6 +61,7 @@ public static class Program
             ("TakeDownPutBackAndMultiSelect", TestTakeDownPutBackAndMultiSelect),
             ("BasketGroupsFilterAndNavigation", TestBasketGroupsFilterAndNavigation),
             ("BasketSearchIncludesLineItems", TestBasketSearchIncludesLineItems),
+            ("BasketPhotos", TestBasketPhotos),
             ("QuickLookPreviewListAndFocusContract", TestQuickLookPreviewListAndFocusContract),
             ("ShortcutRecorderAndPersistence", TestShortcutRecorderAndPersistence),
             ("LinePanelRenderAndClickThrough", () => TestLinePanelRenderAndClickThrough(previewDir)),
@@ -1025,6 +1026,72 @@ public static class Program
         }
     }
 
+    private static void TestBasketPhotos()
+    {
+        string root = Path.Combine(DataFolder.Root, "preview-test");
+        Directory.CreateDirectory(root);
+        string a = Path.Combine(root, "landscape.png");
+        string b = Path.Combine(root, "portrait.png");
+        WriteSamplePng(a, 4608, 3072);
+        WriteSamplePng(b, 640, 1280);
+        Task.Run(async () =>
+        {
+            var loader = new PreviewImages(640, 8);
+            var watch = Stopwatch.StartNew();
+            var first = await loader.Load(a);
+            Check(first is { IsFrozen: true, PixelWidth: 640 } && Math.Abs(first.PixelHeight - 427) <= 1,
+                "Large pictures preserve their aspect ratio within 640 pixels");
+            var cold = watch.ElapsedMilliseconds;
+            watch.Restart();
+            Check(ReferenceEquals(first, await loader.Load(a)), "The selected picture can be reused after the stream closes");
+            var warm = watch.ElapsedMilliseconds;
+            watch.Restart();
+            var requests = Enumerable.Range(0, 101).Select(i => loader.Load(i % 2 == 0 ? b : a)).ToArray();
+            var images = await Task.WhenAll(requests);
+            Check(images.Take(100).All(image => image is null) &&
+                  images.Last() is { IsFrozen: true, PixelWidth: 320, PixelHeight: 640 },
+                  "Rapid selection publishes only the final portrait");
+            Console.WriteLine($"Basket photo, including debounce: cold {cold} ms, cached {warm} ms, 101 changes {watch.ElapsedMilliseconds} ms");
+            WriteSamplePng(a, 320, 180);
+            Check(await loader.Load(a) is { PixelWidth: 320, PixelHeight: 180 }, "Same-path edits invalidate a cached preview");
+            File.Delete(a);
+            Check(await loader.Load(a) is null, "Missing pictures never use stale cached pixels");
+            var pending = loader.Load(b);
+            loader.Cancel();
+            Check(await pending is null, "Dismissal invalidates pending work");
+            var limited = new PreviewImages(640, 2);
+            var small = await limited.Load(b);
+            for (int i = 0; i < 2; i++)
+            {
+                var other = Path.Combine(root, $"{i}.png");
+                File.Copy(b, other);
+                Check(await limited.Load(other) is not null, "The eviction fixture decodes");
+            }
+            Check(small is not null && !ReferenceEquals(small, await limited.Load(b)), "The oldest entry can be evicted at capacity");
+        }).GetAwaiter().GetResult();
+        using var history = new History();
+        history.Record(b, "portrait", DateTime.UtcNow);
+        var line = new Line(history);
+        line.OpenBasket();
+        line.Query = "portrait";
+        var row = line.BasketGroups.SelectMany(group => group.Rows).Single(r => r.Note.FilePath == b);
+        var panel = new LinePanel(line, (_, _, _) => true, _ => true, () => { }, () => { });
+        try
+        {
+            var editor = (TextBox)((FrameworkElement)panel.Content).FindName("QueryBox")!;
+            editor.Text = "portrait";
+            line.SelectBasketRow(row.Note);
+            Check(line.SpacePreviews, "A file picked after typing has the preview shortcut");
+            editor.CaretIndex = editor.Text.Length;
+            editor.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent
+            });
+            Check(!line.SpacePreviews && line.Query == "portrait", "Clicking back in a search gives Space to the next word");
+        }
+        finally { panel.Close(); }
+    }
+
     private static void TestQuickLookPreviewListAndFocusContract()
     {
         using var history = new History();
@@ -1110,6 +1177,11 @@ public static class Program
         Check(basketSession.Index == 1 && ReferenceEquals(basketSession.Current, expectedBasket[1]),
             "Basket quicklook starts at picked basket row");
 
+        Check(basketSession.HandleKey(Key.Left, ModifierKeys.None, out _) &&
+              basketSession.Current == expectedBasket[0], "Left browses the neighbouring note");
+        basketSession.Close();
+        Check(line.PeekActiveBasketNote() == expectedBasket[1],
+              "Horizontal browsing does not change the paste target of a note");
         var ropeTargetWhileBasketOpen = line.ShownItems[0];
         var ropeSessionWhileBasketOpen = QuickLookSession.Open(line, ropeTargetWhileBasketOpen, useBasket: false);
         Check(ropeSessionWhileBasketOpen is not null, "Rope card quicklook can open while basket is open");
@@ -2729,6 +2801,46 @@ public static class Program
             Check(string.Equals(line.BasketSubPickedFile, Path.GetFullPath(f2), StringComparison.OrdinalIgnoreCase),
                 $"Downx2 inside expanded stack selects second file beta.pdf, got '{line.BasketSubPickedFile}'");
 
+            int opened = 0;
+            bool PreviewSpace(bool ime, bool selection = false) =>
+                LineKeyRouter.HandleKeyDown(Key.Space, ModifierKeys.None, ime, line.Query, selection, line,
+                    _ => { }, () => { }, () => { }, () => { }, openQuickLook: () => opened++);
+            Check(!PreviewSpace(true) && !PreviewSpace(false, true) && PreviewSpace(false) && opened == 1,
+                "Basket Space opens a file only outside composition and selection");
+            var fileSession = QuickLookSession.Open(line);
+            Check(fileSession is not null && fileSession.Current.FilePath == f2,
+                "The preview starts with the selected stack member");
+            Check(fileSession!.HandleKey(Key.Up, ModifierKeys.None, out bool closed) && !closed &&
+                fileSession.Current.FilePath == f1 && line.BasketSubPickedFile == f1,
+                "Up previews the previous file and selects it in the basket");
+            Check(fileSession.HandleKey(Key.Down, ModifierKeys.None, out closed) && !closed &&
+                fileSession.Current.FilePath == f2 && line.BasketSubPickedFile == f2,
+                "Down returns to the selected file without replacing the stack");
+            Check(fileSession.HandleKey(Key.Space, ModifierKeys.None, out closed) && closed &&
+                  !fileSession.IsOpen, "Space closes the basket preview");
+            var across = QuickLookSession.Open(line)!;
+            Check(across.Items.Count > 1 && across.Current.FilePath == f2, "Stack navigation has a neighbour and starts on beta");
+            int neighbour = across.Index == 0 ? 1 : -1;
+            Check(across.HandleKey(neighbour > 0 ? Key.Right : Key.Left, ModifierKeys.None, out _) &&
+                  across.Current.FilePath != f2, "Horizontal navigation can leave the file stack");
+            Check(across.HandleKey(neighbour > 0 ? Key.Left : Key.Right, ModifierKeys.None, out _) &&
+                  across.Current.FilePath == inBasketStack.FilePath, "Horizontal navigation returns to the stack summary");
+            Check(across.HandleKey(Key.Down, ModifierKeys.None, out _) && across.Current.FilePath == f1 &&
+                  line.BasketSubPickedFile == f1, "Down from a stack summary enters its first available member");
+            Check(across.HandleKey(Key.Down, ModifierKeys.None, out _) && across.Current.FilePath == f2 &&
+                  line.BasketSubPickedFile == f2, "The next file remains the target for paste");
+            var beforeEdit = File.ReadAllBytes(inBasketStack.FilePath);
+            try
+            {
+                File.WriteAllLines(inBasketStack.FilePath, [f2]);
+                Check(File.Exists(f1) && FileList.PresentPaths(inBasketStack.FilePath).SequenceEqual([f2]),
+                    "The older sibling still exists but has left this stack");
+                across.HandleKey(Key.Up, ModifierKeys.None, out _);
+                Check(across.Current.FilePath != f1 && line.BasketSubPickedFile != f1,
+                    "A removed stack member cannot be previewed by moving up");
+            }
+            finally { File.WriteAllBytes(inBasketStack.FilePath, beforeEdit); }
+            Check(line.PickBasketSubFile(inBasketStack.FilePath, f2), "Restore the selected member after the manifest edit");
             var fakePaste = new FakePastePlatform();
             var paster = new Paster(line, fakePaste);
             Check(paster.PastePicked(new IntPtr(1001)), "Pasting single sub-picked file from expanded stack succeeds");
@@ -4006,6 +4118,10 @@ public static class Program
         Check(WhatsNew.Entries["0.4.5"].Points.Any(point => point.Contains("basket", StringComparison.OrdinalIgnoreCase) && point.Contains("rope head", StringComparison.OrdinalIgnoreCase)),
             "The 0.4.5 entry explains sliding on into the basket and using a basket card");
 
+        var prior = new AppSettings { WhatsNewSeenVersion = "0.5.0" };
+        Check(WhatsNew.OnLaunch("0.5.1", new AppSettings()) is null &&
+              WhatsNew.OnLaunch("0.5.1", prior)?.ShowPreview == true &&
+              WhatsNew.OnLaunch("0.5.1", prior) is null, "The preview tour is an upgrade-only, one-time window");
         Check(WhatsNew.OnLaunch("0.5.0", new AppSettings()) is null, "Fresh installs skip the speed comparison");
         var returning = new AppSettings { WhatsNewSeenVersion = "0.4.5" };
         var speed = WhatsNew.OnLaunch("0.5.0", returning);
@@ -4016,6 +4132,13 @@ public static class Program
         foreach (var language in new[] { "zh-Hans", "en" })
         {
             Localization.SetLanguageOverride(language);
+            var tour = new WhatsNewWindow(WhatsNew.Entries["0.5.1"], "0.5.1", LineTheme.Paper, _ => { });
+            tour.RenderOffscreen(420, 400);
+            Check(VisualContainsText(tour, "Lake.png") && VisualContainsText(tour, "Dusk.png") &&
+                  VisualContainsText(tour, language == "en" ? "Switch files" : "切换文件"),
+                  "The preview tour shows both samples and file keys in the selected language");
+            if (previewDir is not null) SaveVisualPng(tour, 420, 400, Path.Combine(previewDir, $"tour-{language}.png"));
+            tour.Close();
             var window = new WhatsNewWindow(WhatsNew.Entries["0.5.0"], "0.5.0", LineTheme.Paper, _ => { });
             window.RenderOffscreen(420, 360);
             Check(VisualContainsText(window, "72 ms") && VisualContainsText(window, "40 ms") &&

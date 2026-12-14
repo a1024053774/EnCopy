@@ -12,7 +12,7 @@
     <AssemblyName Condition="'$(EnCopyEdition)' == 'daily'">EnCopy</AssemblyName>
     <AssemblyName Condition="'$(EnCopyEdition)' != 'daily'">EnCopy Dev</AssemblyName>
     <DefineConstants Condition="'$(EnCopyEdition)' == 'daily'">$(DefineConstants);ENCOPY_DAILY</DefineConstants>
-    <Version>0.5.0</Version>
+    <Version>0.5.1</Version>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>

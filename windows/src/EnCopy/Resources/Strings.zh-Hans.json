@@ -1,4 +1,10 @@
 {
+  "↑ ↓  Switch files   ·   Space  Close": "↑ ↓  切换文件   ·   空格  关闭",
+  "Pick a sample picture": "点一张示例图片试试",
+  "Space  Preview   ·   ↑ ↓  Switch files   ·   Enter  Paste": "空格  预览   ·   ↑ ↓  切换文件   ·   回车  贴回",
+  "Ctrl+Y  Preview   ·   ↑ ↓  Switch files   ·   Enter  Paste": "Ctrl+Y  预览   ·   ↑ ↓  切换文件   ·   回车  贴回",
+  "Select a picture in the basket to see it on the left. Press Space to preview a file and ↑ or ↓ to browse.": "在篮子里选中图片，左侧就能看大图。按空格预览文件，用 ↑↓ 连续浏览。",
+  "Updates now install in a new folder. Your old copy and the files next to it stay in place.": "以后更新会装到新目录，旧版和旁边的个人文件都留在原处。",
   "Less waiting with 50,000 test items": "5 万条测试记录，少等多久？",
   "Paged search for “a” (up to 200 results)": "分页搜索「a」（最多 200 条）",
   "Cleanup preview": "清理预览",

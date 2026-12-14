@@ -10,6 +10,8 @@ namespace EnCopy;
 public sealed class QuickLookSession
 {
     private readonly List<Note> _items;
+    private Line? _basket;
+    private Note? _member;
 
     private QuickLookSession(IReadOnlyList<Note> items, int index)
     {
@@ -21,7 +23,8 @@ public sealed class QuickLookSession
     public IReadOnlyList<Note> Items => _items;
     public int Index { get; private set; }
     public bool IsOpen { get; private set; }
-    public Note Current => Items[Index];
+    internal bool FromBasket => _basket is not null;
+    public Note Current => _member ?? Items[Index];
 
     /// <summary>
     /// 外部保存只换同路径那张纸；返回 true 表示当前正在看的就是这张，窗口需要重绘。
@@ -62,7 +65,64 @@ public sealed class QuickLookSession
             }
             if (found >= 0) index = found;
         }
-        return new QuickLookSession(items, index);
+        var session = new QuickLookSession(items, index);
+        if (basket)
+        {
+            session._basket = line;
+            var row = items[index];
+            if (FileList.IsManifestPath(row.FilePath))
+            {
+                var file = row == line.BasketPicked ? line.BasketSubPickedFile : null;
+                file ??= row.FileTargets.FirstOrDefault(Path.Exists);
+                if (file is not null) session._member = Note.Load(file, file, row.UsedAt);
+            }
+        }
+        return session;
+    }
+
+    private void MoveFile(int step)
+    {
+        if (_basket is not { BasketOpen: true } basket) return;
+        for (int i = Index; i >= 0 && i < Items.Count; i += step)
+        {
+            var row = Items[i];
+            if (row.Kind is not (ItemKind.File or ItemKind.Image or ItemKind.Video)) continue;
+            if (FileList.IsManifestPath(row.FilePath))
+            {
+                var files = FileList.PresentPaths(row.FilePath);
+                int j = step > 0 ? 0 : files.Count - 1;
+                // After horizontal browsing the row shows the stack summary.
+                // Start at the nearest edge unless we are already inside it.
+                if (i == Index && _member is not null)
+                {
+                    while (j >= 0 && j < files.Count && !StringComparer.OrdinalIgnoreCase.Equals(files[j], _member.FilePath)) j += step;
+                    j += step;
+                }
+                for (; j >= 0 && j < files.Count; j += step)
+                {
+                    var file = files[j];
+                    if (!Path.Exists(file) || Note.Load(file, file, row.UsedAt) is not { } member) continue;
+                    if (!basket.PickBasketSubFile(row.FilePath, file))
+                    {
+                        // A one-file manifest has no expandable children. Only
+                        // select its parent if pasting it still yields this file.
+                        var current = FileList.PresentPaths(row.FilePath);
+                        if (current.Count != 1 || !StringComparer.OrdinalIgnoreCase.Equals(current[0], file)) continue;
+                        basket.SelectBasketRow(row);
+                    }
+                    _member = member;
+                    Index = i;
+                    return;
+                }
+            }
+            else if (i != Index && Path.Exists(row.FilePath))
+            {
+                Index = i;
+                _member = null;
+                basket.SelectBasketRow(row);
+                return;
+            }
+        }
     }
 
     public bool HandleKey(Key key, ModifierKeys modifiers, out bool closeRequested)
@@ -70,7 +130,14 @@ public sealed class QuickLookSession
         closeRequested = false;
         if (!IsOpen) return false;
 
+        if (_basket is not null && modifiers == ModifierKeys.None && key is Key.Up or Key.Down)
+        {
+            MoveFile(key == Key.Up ? -1 : 1);
+            return true;
+        }
+
         bool closes =
+            (_basket is not null && key == Key.Space && modifiers == ModifierKeys.None) ||
             (modifiers == ModifierKeys.Control && key == Key.Y) ||
             (modifiers == ModifierKeys.None && key is Key.Escape or Key.Enter or Key.Return);
         if (closes)
@@ -83,7 +150,13 @@ public sealed class QuickLookSession
         if (modifiers == ModifierKeys.None && key is Key.Left or Key.Right)
         {
             int step = key == Key.Left ? -1 : 1;
-            Index = Math.Clamp(Index + step, 0, Items.Count - 1);
+            int next = Math.Clamp(Index + step, 0, Items.Count - 1);
+            if (next != Index)
+            {
+                Index = next;
+                _member = null;
+                // Left/right browse without changing the caller’s paste target.
+            }
             return true;
         }
 
