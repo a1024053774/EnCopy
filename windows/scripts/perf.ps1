@@ -356,15 +356,15 @@ try {
             Write-Output '[perf] Existing signing certificate not found; skipping package size measurement.'
         } else {
             Write-Output '[perf] Packing signed zip for package size with the existing signing certificate...'
-            & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'make-package.ps1') -UseExistingSigningIdentity | Out-Host
+            $zip = Join-Path $windowsRoot ("build\perf-" + [guid]::NewGuid().ToString('N') + ".zip")
+            & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'make-package.ps1') -OutZip $zip -UseExistingSigningIdentity | Out-Host
             if ($LASTEXITCODE -eq 0) {
-                $zip = Join-Path $windowsRoot 'build\EnCopy-windows-x64.zip'
                 if (Test-Path $zip) {
                     $zipItem = Get-Item $zip
                     $unpacked = 0L
                     Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
                     $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
-                    try { foreach ($entry in $archive.Entries) { $unpacked += $entry.Length } } finally { $archive.Dispose() }
+                    try { foreach ($entry in $archive.Entries) { $unpacked += $entry.Length } } finally { $archive.Dispose(); Remove-Item -LiteralPath $zip }
                     $report.package = [ordered]@{ zipBytes = $zipItem.Length; uncompressedBytes = $unpacked; zipMB = [math]::Round($zipItem.Length / 1MB, 2); uncompressedMB = [math]::Round($unpacked / 1MB, 2) }
                 }
             }

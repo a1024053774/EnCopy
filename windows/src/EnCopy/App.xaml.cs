@@ -278,6 +278,7 @@ public partial class App : Application
             welcomeTimer.Start();
         }
         QueueWhatsNewWhenReady();
+        WindowsUpdater.ConfirmStartup(!IsInChecksRunner());
     }
 
     private void ScheduleIndexRefresh()
@@ -728,6 +729,7 @@ public partial class App : Application
         _history?.Dispose();
         _singleInstance?.Dispose();
         _singleInstance = null;
+        WindowsUpdater.Shared.FinishPendingUpdate();
         base.OnExit(e);
     }
 
