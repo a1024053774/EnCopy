@@ -5,7 +5,6 @@ using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
@@ -17,13 +16,14 @@ public sealed record UpdateRelease(string Version, string Notes, string Download
 public enum UpdateCheckState { Idle, Checking, UpToDate, Available, Installing, Failed }
 
 /// <summary>
-/// Windows 应用内更新。Release 检索遍历列表并只认 EnCopy-windows-x64.zip，
-/// 因此纯 Mac 最新发布不会挡住 Windows 预发布或合并发布；安装前校验版本与同一签名公钥。
+/// Windows 应用内更新。按标签选择带版本的 ZIP，避开旧版的目录镜像更新器。
+/// 只含 Mac 的发布不会挡住 Windows 更新。安装前校验版本与同一签名公钥。
 /// </summary>
 public sealed class WindowsUpdater
 {
     public static readonly WindowsUpdater Shared = new();
-    public const string AssetName = "EnCopy-windows-x64.zip";
+    private const string Handoff = "ENCOPY_UPDATE_HANDOFF";
+    private Task<string>? _install;
     public const string ReleasesFeed = "https://api.github.com/repos/a1024053774/EnCopy/releases";
     public const string ReleasesPage = "https://github.com/a1024053774/EnCopy/releases";
     public static readonly TimeSpan CheckEvery = TimeSpan.FromHours(1);
@@ -63,9 +63,31 @@ public sealed class WindowsUpdater
         startTimer.Start();
     }
 
+    // A failed startup leaves either the version folder or a .failed- copy.
+    // Keep offering a manual retry, but never restart automatically into it.
+    internal static bool CanAutoInstall(string programs, string version)
+    {
+        var folder = "EnCopy-" + version;
+        if (Path.Exists(Path.Combine(programs, folder))) return false;
+        try
+        {
+            return !Directory.EnumerateDirectories(programs, folder + ".failed-*").Any();
+        }
+        catch (DirectoryNotFoundException) { return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning("EnCopy cannot check for a previous failed update: {0}", ex.Message);
+            return false;
+        }
+    }
+
+    private bool ShouldAutoInstall(UpdateRelease release) =>
+        _settings?.AutoUpdate == true && (_canRestartNow?.Invoke() != false) &&
+        CanAutoInstall(DataFolder.ProgramsFolder, release.Version);
+
     private async Task TickAsync()
     {
-        if (Available is { } rel && _settings?.AutoUpdate == true && (_canRestartNow?.Invoke() != false))
+        if (Available is { } rel && ShouldAutoInstall(rel))
         {
             await InstallAsync(rel, manual: false);
             return;
@@ -91,7 +113,7 @@ public sealed class WindowsUpdater
             {
                 Available = release;
                 SetState(UpdateCheckState.Available);
-                if (_settings?.AutoUpdate == true && (_canRestartNow?.Invoke() != false)) await InstallAsync(release, manual: false);
+                if (ShouldAutoInstall(release)) await InstallAsync(release, manual: false);
             }
             else
             {
@@ -126,36 +148,13 @@ public sealed class WindowsUpdater
         try
         {
             var currentExe = Environment.ProcessPath ?? throw new InvalidOperationException("process path");
-            var installDir = Path.GetDirectoryName(currentExe)!;
-            var work = Path.Combine(Path.GetTempPath(), "encopy-update-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(work);
-            var zip = Path.Combine(work, AssetName);
             using var resp = await _http.GetAsync(release.DownloadUrl);
-            if (!resp.IsSuccessStatusCode) throw new InvalidOperationException("download");
-            await using (var input = await resp.Content.ReadAsStreamAsync())
-            await using (var output = File.Create(zip)) await input.CopyToAsync(output);
-            var staged = Path.Combine(work, "staged");
-            ExtractPackage(zip, staged);
-            VerifyPackage(staged, currentExe, CurrentVersion());
-            try
-            {
-                var probe = Path.Combine(installDir, ".update-write-test");
-                File.WriteAllText(probe, "probe");
-                File.Delete(probe);
-            }
-            catch
-            {
-                throw new InvalidOperationException("EnCopy couldn't replace itself where it is");
-            }
-            var script = Path.Combine(work, "replace.ps1");
-            WriteReplacementScript(script, staged, installDir, Environment.ProcessId);
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{script}\"",
-                UseShellExecute = false,
-                CreateNoWindow = true
-            });
+            resp.EnsureSuccessStatusCode();
+            await using var input = await resp.Content.ReadAsStreamAsync();
+            var version = CurrentVersion();
+            _install = Task.Run(() =>
+                InstallPackage(input, DataFolder.ProgramsFolder, currentExe, version, release.Version));
+            await _install;
             Application.Current?.Dispatcher.BeginInvoke(new Action(() => Application.Current?.Shutdown()));
         }
         catch (Exception ex)
@@ -202,12 +201,14 @@ public sealed class WindowsUpdater
             if (rel.TryGetProperty("draft", out var draft) && draft.GetBoolean()) continue;
             string? tag = rel.TryGetProperty("tag_name", out var tagEl) ? tagEl.GetString() : null;
             if (string.IsNullOrWhiteSpace(tag)) continue;
+            var version = NormalizeVersion(tag);
+            var assetName = $"EnCopy-windows-x64-{version}.zip";
             string? url = null;
             if (rel.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             {
                 foreach (var asset in assets.EnumerateArray())
                 {
-                    if (asset.TryGetProperty("name", out var name) && name.GetString() == AssetName &&
+                    if (asset.TryGetProperty("name", out var name) && name.GetString() == assetName &&
                         asset.TryGetProperty("browser_download_url", out var urlEl))
                     {
                         url = urlEl.GetString();
@@ -270,11 +271,42 @@ public sealed class WindowsUpdater
         return string.Join('\n', lines).Trim();
     }
 
-    public static void ExtractPackage(string zipPath, string targetDir)
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateDirectoryW(string path, IntPtr securityAttributes);
+
+    // Only publish a complete, verified tree. Directory.Move never merges an
+    // existing target. The current process may live alongside personal files.
+    internal static string InstallPackage(Stream zip, string programs, string currentExe, string currentVersion, string version)
     {
-        if (Directory.Exists(targetDir)) Directory.Delete(targetDir, recursive: true);
-        ZipFile.ExtractToDirectory(zipPath, targetDir);
-        if (!File.Exists(Path.Combine(targetDir, "EnCopy.exe"))) throw new InvalidOperationException("The download has no EnCopy in it");
+        if (!Version.TryParse(version, out var parsed) || parsed.Build < 0 || parsed.Revision >= 0 || parsed.ToString() != version || !IsNewer(version, currentVersion))
+            throw new InvalidOperationException("Unexpected update version");
+        var parent = new DirectoryInfo(programs);
+        if (parent.Parent is null) throw new IOException("Invalid programs directory");
+        for (var ancestor = parent; ancestor is not null; ancestor = ancestor.Parent)
+            if (ancestor.Exists && ancestor.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                throw new IOException("Redirected programs directory");
+        parent.Create();
+        var destination = Path.Combine(parent.FullName, "EnCopy-" + version);
+        if (Path.Exists(destination)) throw new IOException("Update directory already exists");
+        var stage = Path.Combine(parent.FullName, ".encopy-" + Guid.NewGuid().ToString("N"));
+        if (!CreateDirectoryW(stage, IntPtr.Zero)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        try
+        {
+            ZipFile.ExtractToDirectory(zip, stage);
+            VerifyPackage(stage, currentExe, currentVersion);
+            var exe = Path.Combine(stage, "EnCopy.exe");
+            if (NormalizeVersion(FileVersionInfo.GetVersionInfo(exe).ProductVersion ?? "") != version)
+                throw new InvalidOperationException("Update version does not match the release");
+            foreach (var name in new[] { "EnCopy.dll", "EnCopy.runtimeconfig.json", "hostfxr.dll", "coreclr.dll" })
+                if (!File.Exists(Path.Combine(stage, name))) throw new InvalidOperationException("Incomplete Windows package");
+            Directory.Move(stage, destination);
+        }
+        catch
+        {
+            Directory.Delete(stage, recursive: true);
+            throw;
+        }
+        return Path.Combine(destination, "EnCopy.exe");
     }
 
     public static void VerifyPackage(string stagedDir, string currentExe, string currentVersion)
@@ -293,17 +325,104 @@ public sealed class WindowsUpdater
         }
     }
 
-    public static void WriteReplacementScript(string scriptPath, string stagedDir, string installDir, int pid)
+    // OnExit has released the mutex, hotkey and database. Wait for the new
+    // application to finish OnStartup before retiring the old process.
+    internal void FinishPendingUpdate()
     {
-        var exe = Path.Combine(installDir, "EnCopy.exe");
-        var workDir = Path.GetDirectoryName(stagedDir) ?? stagedDir;
-        var script = "$ErrorActionPreference = 'Stop'\n" +
-            $"while (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 250 }}\n" +
-            $"robocopy '{stagedDir}' '{installDir}' /MIR /NFL /NDL /NJH /NJS /NP | Out-Null\n" +
-            $"Start-Process -FilePath '{exe}'\n" +
-            "Start-Sleep -Seconds 2\n" +
-            $"Remove-Item -Recurse -Force -ErrorAction SilentlyContinue '{workDir}'\n";
-        File.WriteAllText(scriptPath, script, Encoding.UTF8);
+        if (_install is not { } install) return;
+        _install = null;
+        // Keep the parent and its confirmation handle alive even when a startup
+        // dialog needs user input. Don't pin WPF's dispatcher in OnExit.
+        var previous = Environment.ProcessPath!;
+        new Thread(() =>
+        {
+            // A tray quit can run before the UI continuation. This foreground
+            // thread owns the handoff even when the dispatcher has stopped.
+            string exe;
+            try { exe = install.GetAwaiter().GetResult(); }
+            catch (Exception ex) when (install.IsFaulted || install.IsCanceled)
+            {
+                Trace.TraceError("EnCopy did not finish installation: {0}", ex.Message);
+                return;
+            }
+            if (!StartInstalled(exe))
+                Process.Start(new ProcessStartInfo(previous) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(previous)! });
+        }) { Name = "EnCopy update handoff" }.Start();
+    }
+
+    internal static bool StartInstalled(string exe)
+    {
+        var name = "EnCopy-Ready-" + Guid.NewGuid().ToString("N");
+        using var ready = new EventWaitHandle(false, EventResetMode.AutoReset, name);
+        var folder = Path.GetDirectoryName(exe)!;
+        var start = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = folder };
+        start.Environment[Handoff] = $"{Environment.ProcessId}:{name}";
+        try
+        {
+            using var child = Process.Start(start);
+            if (child is not null)
+            {
+                while (!child.HasExited)
+                    if (ready.WaitOne(250)) return true;
+            }
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            Trace.TraceError("EnCopy could not start the update: {0}", ex.Message);
+        }
+
+        // Keep a failed candidate intact for diagnosis and free the version
+        // name for a retry. Never clean, merge or overwrite an existing tree.
+        try
+        {
+            Directory.Move(folder, folder + ".failed-" + Guid.NewGuid().ToString("N"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceError("EnCopy could not set the failed update aside: {0}", ex.Message);
+        }
+        return false;
+    }
+
+    internal static void ConfirmStartup(bool followLogin)
+    {
+        // The local installer starts this process without an updater parent.
+        const string installedFrom = "ENCOPY_INSTALL_PREVIOUS";
+        if (Environment.GetEnvironmentVariable(installedFrom) is { } old)
+        {
+            Environment.SetEnvironmentVariable(installedFrom, null);
+            if (followLogin)
+            {
+                try { LaunchAtLogin.FollowUpdate(old); }
+                catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+                {
+                    Trace.TraceWarning("EnCopy could not follow the installer's login item: {0}", ex.Message);
+                }
+            }
+        }
+        var handoff = Environment.GetEnvironmentVariable(Handoff);
+        if (handoff is null) return;
+        Environment.SetEnvironmentVariable(Handoff, null);
+        var parts = handoff.Split(':');
+        if (parts.Length != 2 || !int.TryParse(parts[0], out int pid) ||
+            !parts[1].StartsWith("EnCopy-Ready-", StringComparison.Ordinal) ||
+            !EventWaitHandle.TryOpenExisting(parts[1], out var ready)) return;
+        using (ready)
+        {
+            if (followLogin)
+            {
+                try
+                {
+                    using var parent = Process.GetProcessById(pid);
+                    if (parent.MainModule?.FileName is { } previous) LaunchAtLogin.FollowUpdate(previous);
+                }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or UnauthorizedAccessException or IOException)
+                {
+                    Trace.TraceWarning("EnCopy could not follow the existing login item: {0}", ex.Message);
+                }
+            }
+            ready.Set();
+        }
     }
 }
 

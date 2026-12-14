@@ -1,7 +1,6 @@
-﻿# 构建日常版、用固定自签名证书签名主程序，并打包 windows/build/EnCopy-windows-x64.zip。
-# 这个脚本绝不创建 GitHub Release，也不修改 docs/index.html。
+﻿# 这个脚本绝不创建 GitHub Release，也不修改 docs/index.html。
 param(
-    [string]$OutZip = (Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path 'windows\build\EnCopy-windows-x64.zip'),
+    [string]$OutZip,
     [switch]$UseExistingSigningIdentity
 )
 
@@ -10,6 +9,9 @@ if (-not $UseExistingSigningIdentity) {
     & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'make-signing-identity.ps1') | Out-Host
 }
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$version = ([xml](Get-Content "$repoRoot\windows\src\EnCopy\EnCopy.csproj" -Raw)).Project.PropertyGroup.Version
+if (!$OutZip) { $OutZip = Join-Path $repoRoot "windows\build\EnCopy-windows-x64-$version.zip" }
+if ([IO.Path]::GetFileName($OutZip) -eq 'EnCopy-windows-x64.zip') { throw 'This name triggers unsafe legacy updates. Include the version.' }
 $buildDir = Join-Path $repoRoot 'windows\build\EnCopy'
 & powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build-app.ps1') -Edition daily -Configuration Release
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -22,6 +24,6 @@ if ($sig.Status -notin @('Valid','UnknownError')) {
     Write-Error "Signing failed: $($sig.Status) $($sig.StatusMessage)"
     exit 1
 }
-if (Test-Path $OutZip) { Remove-Item $OutZip -Force }
+if (Test-Path -LiteralPath $OutZip) { throw 'Package already exists. Keep the old artifact or choose another path.' }
 Compress-Archive -Path (Join-Path $buildDir '*') -DestinationPath $OutZip -CompressionLevel Optimal
 Write-Output "Packed signed EnCopy -> $OutZip"

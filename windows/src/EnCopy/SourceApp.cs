@@ -596,6 +596,14 @@ public static class LaunchAtLogin
         SetEnabledForEdition(RunRegistryPath, AppIdentity.AppName, Environment.ProcessPath ?? string.Empty, enabled);
     }
 
+    internal static void FollowUpdate(string previous)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunRegistryPath);
+        if (key?.GetValue(RegistryValueNameForEdition(AppIdentity.AppName)) is string value &&
+            string.Equals(value.Trim('"'), previous, StringComparison.OrdinalIgnoreCase))
+            SetEnabled(true);
+    }
+
     public static bool IsEnabledForEdition(string registrySubKeyPath, string editionAppName)
     {
         if (string.IsNullOrWhiteSpace(registrySubKeyPath)) return false;

@@ -39,6 +39,8 @@ public static class DataFolder
     public static string DefaultRootForEdition(string appName) =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), appName);
 
+    internal static string ProgramsFolder => DefaultRootForEdition("Programs");
+
     public static string NotesFolder => Path.Combine(Root, "Notes");
     public static string FilesFolder => Path.Combine(Root, "Files");
     public static string ScreenshotsFolder => Path.Combine(Root, "Screenshots");

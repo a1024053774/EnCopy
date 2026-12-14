@@ -4066,8 +4066,10 @@ public static class Program
         string feed = """
 [
   {"tag_name":"v9.9.9","draft":false,"prerelease":false,"body":"mac only","assets":[{"name":"EnCopy.dmg","browser_download_url":"https://example.test/mac.dmg"}]},
-  {"tag_name":"v0.5.0","draft":true,"prerelease":false,"body":"draft","assets":[{"name":"EnCopy-windows-x64.zip","browser_download_url":"https://example.test/draft.zip"}]},
-  {"tag_name":"v0.4.5","draft":false,"prerelease":true,"body":"# What's new\n**First** Windows thing.\n\n## Install\nsteps\n---\nEnglish","assets":[{"name":"EnCopy-windows-x64.zip","browser_download_url":"https://example.test/win.zip"}]}
+  {"tag_name":"v0.5.0","draft":true,"prerelease":false,"body":"draft","assets":[{"name":"EnCopy-windows-x64-0.5.0.zip","browser_download_url":"https://example.test/draft.zip"}]},
+  {"tag_name":"v0.4.7","draft":false,"assets":[{"name":"EnCopy-windows-x64.zip","browser_download_url":"https://example.test/old.zip"}]},
+  {"tag_name":"v0.4.6","draft":false,"assets":[{"name":"EnCopy-windows-x64-0.4.5.zip","browser_download_url":"https://example.test/mismatch.zip"}]},
+  {"tag_name":"v0.4.5","draft":false,"prerelease":true,"body":"# What's new\n**First** Windows thing.\n\n## Install\nsteps\n---\nEnglish","assets":[{"name":"EnCopy-windows-x64-0.4.5.zip","browser_download_url":"https://example.test/win.zip"}]}
 ]
 """;
         var rel = WindowsUpdater.ParseReleaseList(feed);
@@ -4084,48 +4086,15 @@ public static class Program
         if (File.Exists(zipPath)) File.Delete(zipPath);
         System.IO.Compression.ZipFile.CreateFromDirectory(zipDir, zipPath);
         bool missingRejected = false;
-        try { WindowsUpdater.ExtractPackage(zipPath, Path.Combine(caseDir, "bad-out")); }
-        catch (InvalidOperationException) { missingRejected = true; }
-        Check(missingRejected, "zip without EnCopy.exe must be rejected");
-
-        string scriptPath = Path.Combine(caseDir, "replace.ps1");
-        WindowsUpdater.WriteReplacementScript(scriptPath, Path.Combine(caseDir, "staged"), Path.Combine(caseDir, "install"), 4321);
-        string script = File.ReadAllText(scriptPath);
-        Check(script.Contains("Get-Process -Id 4321") && script.Contains("robocopy") && script.Contains("/MIR") && script.Contains("Start-Process"),
-            "replacement script must wait, mirror the larger self-contained file set, and relaunch");
-
-        string mirrorSource = Path.Combine(caseDir, "mirror-source");
-        string mirrorTarget = Path.Combine(caseDir, "mirror-target");
-        Directory.CreateDirectory(mirrorSource);
-        Directory.CreateDirectory(mirrorTarget);
-        File.WriteAllText(Path.Combine(mirrorTarget, "EnCopy.exe"), "old-framework-dependent-apphost");
-        File.WriteAllText(Path.Combine(mirrorTarget, "obsolete-runtimeless-file.txt"), "old");
-        File.WriteAllText(Path.Combine(mirrorSource, "EnCopy.exe"), "new-self-contained-apphost");
-        File.WriteAllText(Path.Combine(mirrorSource, "hostfxr.dll"), "hostfxr");
-        File.WriteAllText(Path.Combine(mirrorSource, "coreclr.dll"), "coreclr");
-        var robocopyPsi = new ProcessStartInfo
+        var programs = Path.Combine(caseDir, "User's [programs]");
+        try
         {
-            FileName = "robocopy.exe",
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        robocopyPsi.ArgumentList.Add(mirrorSource);
-        robocopyPsi.ArgumentList.Add(mirrorTarget);
-        robocopyPsi.ArgumentList.Add("/MIR");
-        robocopyPsi.ArgumentList.Add("/NFL");
-        robocopyPsi.ArgumentList.Add("/NDL");
-        robocopyPsi.ArgumentList.Add("/NJH");
-        robocopyPsi.ArgumentList.Add("/NJS");
-        robocopyPsi.ArgumentList.Add("/NP");
-        using var robocopy = Process.Start(robocopyPsi) ?? throw new InvalidOperationException("robocopy did not start");
-        robocopy.WaitForExit(30000);
-        Check(robocopy.ExitCode < 8, $"mirror copy of a larger self-contained install must succeed (robocopy={robocopy.ExitCode})");
-        Check(File.ReadAllText(Path.Combine(mirrorTarget, "EnCopy.exe")) == "new-self-contained-apphost" &&
-              File.Exists(Path.Combine(mirrorTarget, "hostfxr.dll")) &&
-              File.Exists(Path.Combine(mirrorTarget, "coreclr.dll")) &&
-              !File.Exists(Path.Combine(mirrorTarget, "obsolete-runtimeless-file.txt")),
-            "mirror replacement both adds the runtime files and removes stale framework-dependent files");
+            using var invalid = File.OpenRead(zipPath);
+            WindowsUpdater.InstallPackage(invalid, programs, "not-used", "0.0.1", "1.0.0");
+        }
+        catch (InvalidOperationException) { missingRejected = true; }
+        Check(missingRejected && !Directory.EnumerateFileSystemEntries(programs).Any(),
+            "A zip without EnCopy.exe is rejected without leaving an install or staging directory");
 
         string? processPath = Environment.ProcessPath;
         Check(processPath is not null && File.Exists(processPath), "test process path missing");
@@ -4170,6 +4139,59 @@ public static class Program
         Check(proc.ExitCode == 0, "fixture current executable must sign too");
         WindowsUpdater.VerifyPackage(stagedDir, signedCurrent, "0.0.1");
 
+        var packageVersion = WindowsUpdater.NormalizeVersion(FileVersionInfo.GetVersionInfo(signedNew).ProductVersion!);
+        var oldFolder = Path.Combine(programs, "EnCopy-0.0.1");
+        Directory.CreateDirectory(Path.Combine(oldFolder, "personal"));
+        var original = Path.Combine(oldFolder, "EnCopy.exe");
+        File.Copy(signedCurrent, original);
+        string[] unowned = ["letter.txt", Path.Combine("personal", "item.txt"), "user.txt", ".update-write-test"];
+        foreach (var file in unowned) File.WriteAllText(Path.Combine(oldFolder, file), "keep " + file);
+        foreach (var file in new[] { "hostfxr.dll", "coreclr.dll", "EnCopy.dll", "EnCopy.runtimeconfig.json", "user.txt" })
+            File.WriteAllText(Path.Combine(stagedDir, file), "packaged");
+        using var package = new MemoryStream();
+        System.IO.Compression.ZipFile.CreateFromDirectory(stagedDir, package);
+        package.Position = 0;
+        var installed = WindowsUpdater.InstallPackage(package, programs, original, "0.0.1", packageVersion);
+        var destination = Path.GetDirectoryName(installed)!;
+        Check(destination == Path.Combine(programs, "EnCopy-" + packageVersion) &&
+              File.Exists(installed) && File.Exists(Path.Combine(destination, "hostfxr.dll")) &&
+              File.Exists(Path.Combine(destination, "coreclr.dll")) && File.Exists(original) &&
+              unowned.All(file => File.ReadAllText(Path.Combine(oldFolder, file)) == "keep " + file),
+            "Publishing a complete self-contained app keeps the previous executable, nested files, probe and collisions intact");
+        Check(!WindowsUpdater.CanAutoInstall(programs, packageVersion),
+            "An occupied version must not be downloaded again automatically");
+        string marker = Path.Combine(destination, "user.txt");
+        File.WriteAllText(marker, "do not replace");
+        bool conflict = false;
+        try
+        {
+            package.Position = 0;
+            WindowsUpdater.InstallPackage(package, programs, original, "0.0.1", packageVersion);
+        }
+        catch (IOException) { conflict = true; }
+        Check(conflict && File.ReadAllText(marker) == "do not replace" && File.Exists(original),
+            "An occupied destination is never merged, removed, or overwritten");
+        bool mismatched = false;
+        try
+        {
+            package.Position = 0;
+            WindowsUpdater.InstallPackage(package, programs, original, "0.0.1", "42.0.0");
+        }
+        catch (InvalidOperationException) { mismatched = true; }
+        Check(mismatched && Directory.EnumerateFileSystemEntries(programs).Count() == 2,
+            "A signed package with the wrong version leaves only the two original directories");
+        File.Move(installed, installed + ".quarantined");
+        Check(!WindowsUpdater.StartInstalled(installed) && File.Exists(original) &&
+              File.ReadAllText(Directory.GetFiles(programs, "user.txt", SearchOption.AllDirectories)
+                  .Single(path => path.Contains(".failed-"))) == "do not replace",
+            "Failed startup preserves the previous copy and every file in the failed candidate");
+        Check(!WindowsUpdater.CanAutoInstall(programs, packageVersion) &&
+              WindowsUpdater.CanAutoInstall(programs, "42.0.0"),
+            "A failed launch suppresses only that version on subsequent automatic checks");
+        package.Position = 0;
+        Check(WindowsUpdater.InstallPackage(package, programs, original, "0.0.1", packageVersion) == installed &&
+              File.Exists(installed), "The same version can be retried after launch failure");
+
         bool unsignedCurrentRejected = false;
         try { WindowsUpdater.VerifyPackage(stagedDir, unsignedCurrent, "0.0.1"); }
         catch (InvalidOperationException) { unsignedCurrentRejected = true; }
@@ -4208,6 +4230,16 @@ public static class Program
         var stderr = proc.StandardError.ReadToEnd();
         proc.WaitForExit();
         Check(proc.ExitCode == 0, $"install.ps1 exited with {proc.ExitCode}: {stderr}\n{stdout}");
+        var mixed = Path.Combine(targetDir, "not part of EnCopy.txt");
+        File.WriteAllText(mixed, "still here");
+        using (var repeat = Process.Start(psi) ?? throw new InvalidOperationException("Could not repeat install"))
+        {
+            _ = repeat.StandardOutput.ReadToEnd();
+            _ = repeat.StandardError.ReadToEnd();
+            repeat.WaitForExit();
+            Check(repeat.ExitCode != 0 && File.ReadAllText(mixed) == "still here",
+                "The local installer refuses an existing folder without erasing its contents");
+        }
         var installedExe = Path.Combine(targetDir, "EnCopy.exe");
         Check(File.Exists(installedExe), "Daily EnCopy.exe installed into isolated target dir");
         var certJsonPath = Path.Combine(
