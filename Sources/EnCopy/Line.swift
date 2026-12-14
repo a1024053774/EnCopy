@@ -342,6 +342,7 @@ final class Line: ObservableObject {
     }
 
     private func dismissBasket() {
+        browsed = nil
         pickedAfterTyping = false
         basketOpen = false
         basketFill = nil
@@ -741,13 +742,18 @@ final class Line: ObservableObject {
     var basketHasPreview: Bool { basketOpen && basketPick.map { !isText($0) } == true }
     var spacePreviews: Bool { basketHasPreview && (query.isEmpty || pickedAfterTyping) }
 
+    // Left/right browse without changing what Return will paste. Each new
+    // Quick Look session starts at the selection, not the last browsed item.
+    private var browsed: (row: URL, file: URL)?
+
     /// Resolve only the selected row, never the whole history. A .files list
     /// belongs to EnCopy and must never be handed to Quick Look as a document.
     func basketPreviewURL(step: Int = 0, filesOnly: Bool = true) -> URL? {
-        guard basketOpen, let pick = basketPick else { return nil }
+        if step == 0 { browsed = nil }
+        guard basketOpen, let pick = browsed?.row ?? basketPick else { return nil }
         func present(_ file: URL) -> Bool { FileManager.default.fileExists(atPath: file.path) }
         let stack = isFileList(pick) ? FileList.paths(pick) : [pick]
-        let current = basketSubPick ?? stack.first(where: present)
+        let current = browsed?.file ?? basketSubPick ?? stack.first(where: present)
         if step == 0 {
             guard let current, !filesOnly || !isText(pick), present(current) else { return nil }
             return current
@@ -757,6 +763,12 @@ final class Line: ObservableObject {
             while files.indices.contains(i) {
                 let url = files[i]
                 if present(url) {
+                    if !filesOnly {
+                        browsed = (row, url)
+                        lastKeyAt = Date()
+                        return url
+                    }
+                    browsed = nil
                     let expand = files.count > 1 && stackFiles(row) != nil
                     basketPick = row
                     basketExpanded = expand ? row : nil
