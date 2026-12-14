@@ -22,6 +22,8 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 
 ## Decisions so far
 
+- [T-139 Windows 旧版原地升级](tickets/T-139-windows-045-upgrade.md) 会镜像程序目录，可能移除混放的个人文件。恢复原 ZIP 文件名之前必须考虑尚未升级的用户。
+
 - [T-135 两端更新的性能口径与已有发布](tickets/T-135-performance-release-evidence.md) 记录 Mac 首行到位和 Windows 查询、预览各自的对照。两端 0.5.0 同一正式发布。
 
 - [T-128 自动贴回](tickets/T-128-paste-receiver.md)：文本框无焦点时手动粘贴同样失败，不抢焦点、不重发。
@@ -77,7 +79,7 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 
 | Doc | Covers | Verified |
 | --- | --- | --- |
-| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | 893ce2c |
+| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | 4de7d2d |
 | [README.md](../README.md) | `scripts/**`, `Package.swift` | 893ce2c |
 | [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | 893ce2c |
 | [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | 893ce2c |
