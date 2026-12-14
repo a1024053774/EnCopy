@@ -756,6 +756,13 @@ final class Line: ObservableObject {
         let current = browsed?.file ?? basketSubPick ?? stack.first(where: present)
         if step == 0 {
             guard let current, !filesOnly || !isText(pick), present(current) else { return nil }
+            // Quick Look shows one member, so Return must not paste the entire stack.
+            // Opening an automatic search match with ⌘Y isn't a click. Keep
+            // the current Space behavior while revealing the displayed file.
+            if basketSubPick == nil, stack.count > 1, stackFiles(pick) != nil {
+                basketExpanded = pick
+                basketSubPick = current
+            }
             return current
         }
         func next(in files: [URL], from index: Int, row: URL) -> URL? {

@@ -1445,7 +1445,15 @@ final class OpenGate: @unchecked Sendable {
                   "Clicking back at the end of a search gives Space to the next word")
         bar.hide()
         line.pickBasket(stack)
+        func pasteTarget() -> URL? {
+            guard let id = line.basketPickCard() else { return nil }
+            return line.basketCards.first { $0.id == id }?.url
+        }
+        try check(pasteTarget() == stack, "A stack chosen without preview still pastes as a whole")
         try check(line.basketPreviewURL() == photo, "Preview resolves the first file instead of the internal list")
+        try check(line.basketSubPick == photo && line.basketExpanded == stack &&
+                  pasteTarget().map { FileList.paths($0) } == [photo],
+                  "Opening a stack selects and pastes only the first file on display")
         try check(line.basketPreviewURL(step: 1) == pdf && line.basketSubPick == pdf, "Down skips a missing stack member and selects the document")
         try check(line.basketPreviewURL(step: 1) == nil && line.basketSubPick == pdf, "Down at the last file keeps its selection")
         try check(line.basketPreviewURL(step: -1) == photo && line.basketPreviewURL(step: -1) == first && line.basketPick == first,
@@ -1460,6 +1468,16 @@ final class OpenGate: @unchecked Sendable {
         try check(line.basketPreviewURL(step: -1, filesOnly: false) == photo &&
                   line.basketPreviewURL(filesOnly: false) == pdf,
                   "A fresh preview starts at the last vertical selection")
+        line.pickBasket(first)
+        line.query = "plan"
+        for _ in 0..<400 where line.basketFilling { pump(0.01) }
+        try check(line.basketPick == stack && line.basketSubPick == nil && !line.spacePreviews,
+                  "Typing a matching file name automatically selects the whole stack")
+        try check(line.basketPreviewURL(filesOnly: false) == photo && line.basketSubPick == photo &&
+                  !space() && looks == 2, "Command-Y on an automatic stack match leaves Space for the next word")
+        line.pickBasket(stack)
+        try check(line.basketPreviewURL(filesOnly: false) == photo && space() && looks == 3,
+                  "Opening a manually selected stack preserves Space for preview")
         line.pickBasket(stack)
         try FileManager.default.removeItem(at: pdf)
         try FileManager.default.removeItem(at: photo)
