@@ -10,7 +10,7 @@ EnCopy 是 macOS 上的剪贴板 App：复制的东西和截图挂在屏幕顶�
 
 ## 下载
 
-最新版是 [0.4.8](https://github.com/a1024053774/EnCopy/releases/latest)。下载 [EnCopy.dmg](https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg)，把 EnCopy 拖进「应用程序」。需要 macOS 14 及以上，Apple 芯片和 Intel 都能用。
+最新版是 [0.5.0](https://github.com/a1024053774/EnCopy/releases/latest)。下载 [EnCopy.dmg](https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg)，把 EnCopy 拖进「应用程序」。需要 macOS 14 及以上，Apple 芯片和 Intel 都能用。
 
 0.4.2 起 EnCopy 在 App 里就能更新。还在用 0.4.1 或更早版本的（菜单栏图标 →「关于 EnCopy」里看版本号），这些版本不会提醒你更新，请重新下载一次 DMG 覆盖安装，之后就不用再手动下了。
 
@@ -22,7 +22,7 @@ xattr -dr com.apple.quarantine /Applications/EnCopy.app
 
 ### Windows 版
 
-[EnCopy for Windows 0.4.5](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows) 是第一个 Windows 版，发成预发布，在 Windows 11（64 位）上测过，功能和 Mac 0.4.5 一样。下载 `EnCopy-windows-x64.zip`，解压到一个你有写权限的文件夹（比如 `%LOCALAPPDATA%\Programs\EnCopy\`），双击 `EnCopy.exe`；包里自带 .NET，不用另装。这一版只有自签名证书，第一次运行会被 SmartScreen 拦下：点「更多信息」，再点「仍要运行」。之后托盘菜单最上面会提醒更新。
+[EnCopy for Windows 0.5.0](https://github.com/a1024053774/EnCopy/releases/tag/v0.5.0) 加快了分页搜索和清理预览。旧版原地升级可能删除程序目录里混放的文件，这次请手动升级。先退出旧版，在 64 位 Windows 上下载 [EnCopy-windows-x64-0.5.0.zip](https://github.com/a1024053774/EnCopy/releases/download/v0.5.0/EnCopy-windows-x64-0.5.0.zip)，解压到新的专用文件夹（比如 `%LOCALAPPDATA%\Programs\EnCopy-0.5.0\`），双击 `EnCopy.exe`。如果原来勾了「登录时打开」，在新版设置中关一次再打开，让系统记住新路径。包里自带 .NET，使用自签名证书。如果 SmartScreen 拦截，点「更多信息 → 仍要运行」。
 
 下面的说明以 Mac 为例：在 Windows 上 ⌥C 是 Alt+C，⌘ 换成 Ctrl。两台电脑上的 EnCopy 各记各的，什么都不同步。
 
