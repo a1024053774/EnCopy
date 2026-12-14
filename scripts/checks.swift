@@ -1451,6 +1451,15 @@ final class OpenGate: @unchecked Sendable {
         try check(line.basketPreviewURL(step: -1) == photo && line.basketPreviewURL(step: -1) == first && line.basketPick == first,
                   "Up crosses stacks and skips notes")
         try check(line.basketPreviewURL(step: 1, filesOnly: false) == note, "Horizontal Quick Look navigation keeps notes")
+        try check(line.basketPick == first && line.basketSubPick == nil,
+                  "Browsing a note horizontally preserves the picture selected for paste")
+        try check(line.basketPreviewURL(step: 1, filesOnly: false) == photo && line.basketPick == first,
+                  "Horizontal browsing advances from the displayed note into a stack")
+        try check(line.basketPreviewURL(step: 1) == pdf && line.basketPick == stack && line.basketSubPick == pdf,
+                  "Down continues from the displayed stack member and changes the paste target")
+        try check(line.basketPreviewURL(step: -1, filesOnly: false) == photo &&
+                  line.basketPreviewURL(filesOnly: false) == pdf,
+                  "A fresh preview starts at the last vertical selection")
         line.pickBasket(stack)
         try FileManager.default.removeItem(at: pdf)
         try FileManager.default.removeItem(at: photo)
