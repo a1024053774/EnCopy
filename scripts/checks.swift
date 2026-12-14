@@ -1445,7 +1445,15 @@ final class OpenGate: @unchecked Sendable {
                   "Clicking back at the end of a search gives Space to the next word")
         bar.hide()
         line.pickBasket(stack)
+        func pasteTarget() -> URL? {
+            guard let id = line.basketPickCard() else { return nil }
+            return line.basketCards.first { $0.id == id }?.url
+        }
+        try check(pasteTarget() == stack, "A stack chosen without preview still pastes as a whole")
         try check(line.basketPreviewURL() == photo, "Preview resolves the first file instead of the internal list")
+        try check(line.basketSubPick == photo && line.basketExpanded == stack &&
+                  pasteTarget().map { FileList.paths($0) } == [photo],
+                  "Opening a stack selects and pastes only the first file on display")
         try check(line.basketPreviewURL(step: 1) == pdf && line.basketSubPick == pdf, "Down skips a missing stack member and selects the document")
         try check(line.basketPreviewURL(step: 1) == nil && line.basketSubPick == pdf, "Down at the last file keeps its selection")
         try check(line.basketPreviewURL(step: -1) == photo && line.basketPreviewURL(step: -1) == first && line.basketPick == first,

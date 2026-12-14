@@ -756,6 +756,8 @@ final class Line: ObservableObject {
         let current = browsed?.file ?? basketSubPick ?? stack.first(where: present)
         if step == 0 {
             guard let current, !filesOnly || !isText(pick), present(current) else { return nil }
+            // Quick Look shows one member, so Return must not paste the entire stack.
+            if basketSubPick == nil, stack.count > 1 { pickBasketFile(current, in: pick) }
             return current
         }
         func next(in files: [URL], from index: Int, row: URL) -> URL? {
