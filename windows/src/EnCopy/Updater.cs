@@ -23,7 +23,7 @@ public sealed class WindowsUpdater
 {
     public static readonly WindowsUpdater Shared = new();
     private const string Handoff = "ENCOPY_UPDATE_HANDOFF";
-    private string? _pendingExe;
+    private Task<string>? _install;
     public const string ReleasesFeed = "https://api.github.com/repos/a1024053774/EnCopy/releases";
     public const string ReleasesPage = "https://github.com/a1024053774/EnCopy/releases";
     public static readonly TimeSpan CheckEvery = TimeSpan.FromHours(1);
@@ -63,9 +63,31 @@ public sealed class WindowsUpdater
         startTimer.Start();
     }
 
+    // A failed startup leaves either the version folder or a .failed- copy.
+    // Keep offering a manual retry, but never restart automatically into it.
+    internal static bool CanAutoInstall(string programs, string version)
+    {
+        var folder = "EnCopy-" + version;
+        if (Path.Exists(Path.Combine(programs, folder))) return false;
+        try
+        {
+            return !Directory.EnumerateDirectories(programs, folder + ".failed-*").Any();
+        }
+        catch (DirectoryNotFoundException) { return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning("EnCopy cannot check for a previous failed update: {0}", ex.Message);
+            return false;
+        }
+    }
+
+    private bool ShouldAutoInstall(UpdateRelease release) =>
+        _settings?.AutoUpdate == true && (_canRestartNow?.Invoke() != false) &&
+        CanAutoInstall(DataFolder.ProgramsFolder, release.Version);
+
     private async Task TickAsync()
     {
-        if (Available is { } rel && _settings?.AutoUpdate == true && (_canRestartNow?.Invoke() != false))
+        if (Available is { } rel && ShouldAutoInstall(rel))
         {
             await InstallAsync(rel, manual: false);
             return;
@@ -91,7 +113,7 @@ public sealed class WindowsUpdater
             {
                 Available = release;
                 SetState(UpdateCheckState.Available);
-                if (_settings?.AutoUpdate == true && (_canRestartNow?.Invoke() != false)) await InstallAsync(release, manual: false);
+                if (ShouldAutoInstall(release)) await InstallAsync(release, manual: false);
             }
             else
             {
@@ -130,9 +152,9 @@ public sealed class WindowsUpdater
             resp.EnsureSuccessStatusCode();
             await using var input = await resp.Content.ReadAsStreamAsync();
             var version = CurrentVersion();
-            var installed = await Task.Run(() =>
+            _install = Task.Run(() =>
                 InstallPackage(input, DataFolder.ProgramsFolder, currentExe, version, release.Version));
-            _pendingExe = installed;
+            await _install;
             Application.Current?.Dispatcher.BeginInvoke(new Action(() => Application.Current?.Shutdown()));
         }
         catch (Exception ex)
@@ -307,12 +329,22 @@ public sealed class WindowsUpdater
     // application to finish OnStartup before retiring the old process.
     internal void FinishPendingUpdate()
     {
-        if (_pendingExe is not { } exe) return;
+        if (_install is not { } install) return;
+        _install = null;
         // Keep the parent and its confirmation handle alive even when a startup
         // dialog needs user input. Don't pin WPF's dispatcher in OnExit.
         var previous = Environment.ProcessPath!;
         new Thread(() =>
         {
+            // A tray quit can run before the UI continuation. This foreground
+            // thread owns the handoff even when the dispatcher has stopped.
+            string exe;
+            try { exe = install.GetAwaiter().GetResult(); }
+            catch (Exception ex) when (install.IsFaulted || install.IsCanceled)
+            {
+                Trace.TraceError("EnCopy did not finish installation: {0}", ex.Message);
+                return;
+            }
             if (!StartInstalled(exe))
                 Process.Start(new ProcessStartInfo(previous) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(previous)! });
         }) { Name = "EnCopy update handoff" }.Start();
@@ -354,6 +386,20 @@ public sealed class WindowsUpdater
 
     internal static void ConfirmStartup(bool followLogin)
     {
+        // The local installer starts this process without an updater parent.
+        const string installedFrom = "ENCOPY_INSTALL_PREVIOUS";
+        if (Environment.GetEnvironmentVariable(installedFrom) is { } old)
+        {
+            Environment.SetEnvironmentVariable(installedFrom, null);
+            if (followLogin)
+            {
+                try { LaunchAtLogin.FollowUpdate(old); }
+                catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+                {
+                    Trace.TraceWarning("EnCopy could not follow the installer's login item: {0}", ex.Message);
+                }
+            }
+        }
         var handoff = Environment.GetEnvironmentVariable(Handoff);
         if (handoff is null) return;
         Environment.SetEnvironmentVariable(Handoff, null);

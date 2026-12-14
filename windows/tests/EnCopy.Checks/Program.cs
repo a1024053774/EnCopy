@@ -4158,6 +4158,8 @@ public static class Program
               File.Exists(Path.Combine(destination, "coreclr.dll")) && File.Exists(original) &&
               unowned.All(file => File.ReadAllText(Path.Combine(oldFolder, file)) == "keep " + file),
             "Publishing a complete self-contained app keeps the previous executable, nested files, probe and collisions intact");
+        Check(!WindowsUpdater.CanAutoInstall(programs, packageVersion),
+            "An occupied version must not be downloaded again automatically");
         string marker = Path.Combine(destination, "user.txt");
         File.WriteAllText(marker, "do not replace");
         bool conflict = false;
@@ -4183,6 +4185,9 @@ public static class Program
               File.ReadAllText(Directory.GetFiles(programs, "user.txt", SearchOption.AllDirectories)
                   .Single(path => path.Contains(".failed-"))) == "do not replace",
             "Failed startup preserves the previous copy and every file in the failed candidate");
+        Check(!WindowsUpdater.CanAutoInstall(programs, packageVersion) &&
+              WindowsUpdater.CanAutoInstall(programs, "42.0.0"),
+            "A failed launch suppresses only that version on subsequent automatic checks");
         package.Position = 0;
         Check(WindowsUpdater.InstallPackage(package, programs, original, "0.0.1", packageVersion) == installed &&
               File.Exists(installed), "The same version can be retried after launch failure");

@@ -96,7 +96,23 @@ public static class EnCopyDesktopProbe {
             Write-Output "Installed separately. Quit the running copy before opening $installedExe"
             return
         }
-        Start-Process -FilePath $installedExe -WorkingDirectory $TargetDir
+        $start = [Diagnostics.ProcessStartInfo]::new($installedExe)
+        $start.UseShellExecute = $false
+        $start.WorkingDirectory = $TargetDir
+        $start.EnvironmentVariables.Remove('ENCOPY_INSTALL_PREVIOUS')
+        $run = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name EnCopy -ErrorAction SilentlyContinue).EnCopy
+        if ($run -is [string]) {
+            $old = $run.Trim('"')
+            $programs = Join-Path $env:LOCALAPPDATA 'Programs'
+            if ($old -match ('^' + [regex]::Escape($programs) + '\\EnCopy(-\d+\.\d+\.\d+)?\\EnCopy\.exe$') -and
+                (Test-Path -LiteralPath $old -PathType Leaf)) {
+                $prior = Get-AuthenticodeSignature -LiteralPath $old
+                if ($prior.Status -in @('Valid','UnknownError') -and $cert.Equals($prior.SignerCertificate)) {
+                    $start.EnvironmentVariables['ENCOPY_INSTALL_PREVIOUS'] = $old
+                }
+            }
+        }
+        [Diagnostics.Process]::Start($start) | Out-Null
         Write-Output "Launched $installedExe"
     } else {
         Write-Output "Skipped launching GUI on non-interactive desktop '$desktopName'. Start manually: $installedExe"
