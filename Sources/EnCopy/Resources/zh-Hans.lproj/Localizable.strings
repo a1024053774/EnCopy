@@ -306,3 +306,7 @@
 "Before" = "优化前";
 "After" = "优化后";
 "50,000 sample notes · Median of 3 runs from key press to first row in place." = "5 万条模拟笔记 · 从按键到首行就位，取 3 次测试的中位数。";
+"Switch files" = "切换文件";
+"Pick a sample picture" = "点一张示例图片试试";
+"Select a picture to see it on the left. Only the selected picture loads a larger preview." = "选中图片，左侧就能看大图。只为当前选中项加载预览。";
+"Press Space for Quick Look. Use ↑ and ↓ to browse files, then press Space to return." = "选中文件后按空格打开快速查看，用 ↑↓ 连续浏览，再按空格回到篮子。";

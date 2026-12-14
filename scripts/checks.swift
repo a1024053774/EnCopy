@@ -431,6 +431,7 @@ final class OpenGate: @unchecked Sendable {
         try checkHiddenMouseSkip()
         try checkBasketCache()
         try checkBasketRefresh()
+        try checkBasketPreview()
         try checkProgressiveBasket()
         try checkProgressiveBasketSearch()
         try checkProgressiveLongSearch()
@@ -496,6 +497,14 @@ final class OpenGate: @unchecked Sendable {
         try checkWhatsNew047()
         try checkWhatsNew048()
         try checkWhatsNew050()
+        let suite = "local.encopy.checks.preview-tour"
+        let prefs = UserDefaults(suiteName: suite)!
+        prefs.removePersistentDomain(forName: suite)
+        defer { prefs.removePersistentDomain(forName: suite) }
+        try check(WhatsNew.onLaunch(current: "0.5.1", defaults: prefs) == nil, "No preview tour at first install")
+        prefs.set("0.5.0", forKey: WhatsNew.seenKey)
+        try check(WhatsNew.onLaunch(current: "0.5.1", defaults: prefs)?.showsPreview == true &&
+                  WhatsNew.onLaunch(current: "0.5.1", defaults: prefs) == nil, "One preview tour on upgrade")
     }
 
     func checkWhatsNew050() throws {
@@ -1375,6 +1384,80 @@ final class OpenGate: @unchecked Sendable {
                   "NoteFolder fast path rejects parent and current directory entries")
     }
 
+
+    func checkBasketPreview() throws {
+        let h = History(file: root.appendingPathComponent("preview.sqlite"))
+        let line = Line(pasteboard: pasteboard, desktop: root, history: h)
+        let first = try png("lake-preview.png", in: DataFolder.url)
+        let note = try adoptedNote("preview", "lake walk")
+        let photo = try png("lake-trip.png").standardizedFileURL
+        let pdf = root.appendingPathComponent("lake plan.pdf").standardizedFileURL
+        try Data("%PDF-1.3".utf8).write(to: pdf)
+        let absent = root.appendingPathComponent("gone.pdf")
+        guard let stack = FileList.make([photo, absent, pdf]) else { throw CheckFailed(message: "preview stack") }
+        h.recordImage(first, text: "lake")
+        h.record(note, text: "lake walk")
+        h.recordFileList(stack)
+        for (i, url) in [first, note, stack].enumerated() { h.setUsed(url, Date().addingTimeInterval(-Double(i + 1))) }
+        let bar = SearchBar(line: line)
+        var looks = 0
+        bar.onQuickLook = { looks += 1 }
+        func space(_ flags: NSEvent.ModifierFlags = [], composing: Bool = false, atEnd: Bool = true) -> Bool {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                         windowNumber: 0, context: nil, characters: " ", charactersIgnoringModifiers: " ",
+                                         isARepeat: false, keyCode: UInt16(kVK_Space))!
+            return bar.takes(event, composing: composing, caretAtEnd: atEnd)
+        }
+        line.revealed = true
+        line.openBasket()
+        try check(line.basketRows.map(\.url) == [first, note, stack], "Preview fixture has image, note and stack in order")
+        try check(space() && looks == 1, "Space on a basket picture opens Quick Look")
+        try check(!space(.shift) && !space(composing: true) && !space(atEnd: false), "Preview never takes modified space, marked text or editing")
+        line.pickBasket(note)
+        try check(!space() && looks == 1, "No preview shortcut on a note")
+        line.pickBasket(first)
+        line.query = "lake"
+        for _ in 0..<400 where line.basketFilling { pump(0.01) }
+        try check(line.basketPick == first && !space(), "A second search word can start with a space")
+        line.pickBasket(stack)
+        try check(space() && looks == 2, "Selection after searching opts in to preview")
+        let display = ProcessInfo.processInfo.environment["ENCOPY_CHECKS_SCREEN"]
+        let screen = NSScreen.screens.first { $0.localizedName == display } ?? NSScreen.screens.first!
+        bar.show(below: NSRect(x: screen.frame.midX - 350, y: screen.frame.maxY - 160, width: 700, height: 120))
+        pump(0.2)
+        guard let panel = NSApp.windows.first(where: { bar.owns($0) }),
+              let editor = panel.firstResponder as? NSTextView, editor.string == "lake" else {
+            throw CheckFailed(message: "No active search editor")
+        }
+        line.pickBasket(first)
+        pump(0.1)
+        try check(line.basketPick == first && line.spacePreviews && line.query == "lake",
+                  "Selecting the matching picture gives Space to preview before clicking back")
+        let point = editor.convert(NSPoint(x: editor.bounds.maxX - 6, y: editor.bounds.midY), to: nil)
+        func click(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        NSApp.postEvent(click(.leftMouseUp), atStart: true)
+        panel.sendEvent(click(.leftMouseDown))
+        pump(0.04)
+        try check(editor.selectedRange() == NSRange(location: 4, length: 0) && !space() && looks == 2,
+                  "Clicking back at the end of a search gives Space to the next word")
+        bar.hide()
+        line.pickBasket(stack)
+        try check(line.basketPreviewURL() == photo, "Preview resolves the first file instead of the internal list")
+        try check(line.basketPreviewURL(step: 1) == pdf && line.basketSubPick == pdf, "Down skips a missing stack member and selects the document")
+        try check(line.basketPreviewURL(step: 1) == nil && line.basketSubPick == pdf, "Down at the last file keeps its selection")
+        try check(line.basketPreviewURL(step: -1) == photo && line.basketPreviewURL(step: -1) == first && line.basketPick == first,
+                  "Up crosses stacks and skips notes")
+        try check(line.basketPreviewURL(step: 1, filesOnly: false) == note, "Horizontal Quick Look navigation keeps notes")
+        line.pickBasket(stack)
+        try FileManager.default.removeItem(at: pdf)
+        try FileManager.default.removeItem(at: photo)
+        try check(line.basketPreviewURL() == nil, "A moved stack never exposes its internal file")
+        line.closeBasket()
+        try check(!space(), "No basket shortcut after dismissal")
+    }
 
     func checkBasketRefresh() throws {
         UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)

@@ -35,6 +35,7 @@ private struct WhatsNewView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if entry.showsPreview { PreviewTour(theme: current, shortcut: shortcut) }
             if entry.showsSpeed {
                 BasketTimings()
             }
@@ -195,5 +196,85 @@ private struct BasketPreview: View {
         .basketSelection(picked, theme: theme)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(picked ? .isSelected : [])
+    }
+}
+
+/// Two small illustrations keep this demonstration independent of the user's files.
+private struct PreviewTour: View {
+    let theme: Theme
+    let shortcut: Shortcut?
+    @State private var selected = 0
+    private let titles = ["Lake.png", "Dusk.png"]
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Label(L("Open the basket"), systemImage: "basket").font(.headline)
+                Spacer()
+                if let shortcut, shortcut.hasReadableLabel {
+                    Text(shortcut.display).bold()
+                } else {
+                    Label(L("Show line"), systemImage: "menubar.rectangle").font(.callout)
+                }
+                Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                Text("↓").bold()
+            }
+            VStack(spacing: 12) {
+                HStack {
+                    Text(L("Pick a sample picture")).font(theme.font(13, bold: true))
+                    Spacer()
+                    Text(theme.title).font(theme.font(11))
+                }
+                HStack(spacing: 10) {
+                    scene(selected).frame(width: 164, height: 102)
+                        .accessibilityLabel(titles[selected])
+                    VStack(spacing: 6) {
+                        ForEach(titles.indices, id: \.self) { index in
+                            Button {
+                                selected = index
+                            } label: {
+                                HStack(spacing: 6) {
+                                    scene(index).frame(width: 38, height: 32)
+                                    Text(titles[index]).font(theme.font(12, bold: true))
+                                    Spacer(minLength: 0)
+                                    if selected == index { Image(systemName: "checkmark").font(.caption.bold()) }
+                                }
+                                .padding(8)
+                                .background(RoundedRectangle(cornerRadius: theme.basketCorner * 0.55)
+                                    .fill(theme.basketAccent.opacity(selected == index ? 0.17 : 0.05)))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(selected == index ? .isSelected : [])
+                        }
+                    }
+                }
+                PreviewKeys(theme: theme, space: true)
+            }
+            .foregroundStyle(theme.basketAccent)
+            .padding(14).background(BasketTray(theme: theme))
+        }
+    }
+
+    private func scene(_ index: Int) -> some View {
+        let lake = index == 0
+        return Canvas { context, size in
+            let w = size.width, h = size.height
+            let sky: [Color] = lake ? [Color(red: 0.25, green: 0.62, blue: 0.76), .mint, .yellow] :
+                [.indigo, .pink, .orange]
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
+                Gradient(colors: sky), startPoint: .zero, endPoint: CGPoint(x: 0, y: h)))
+            context.fill(Path(ellipseIn: CGRect(x: (lake ? 0.62 : 0.2) * w, y: 0.16 * h, width: 0.29 * h, height: 0.29 * h)),
+                         with: .color(.init(red: 1, green: 0.94, blue: 0.71)))
+            for i in 0..<3 {
+                let y = h * (0.64 + 0.13 * CGFloat(i))
+                var ridge = Path()
+                ridge.move(to: CGPoint(x: 0, y: y))
+                ridge.addLine(to: CGPoint(x: w * (i == 1 ? 0.82 : 0.3), y: y - h * 0.29))
+                ridge.addLine(to: CGPoint(x: w, y: y))
+                ridge.addLine(to: CGPoint(x: w, y: h))
+                ridge.addLine(to: CGPoint(x: 0, y: h))
+                context.fill(ridge, with: .color((lake ? Color(red: 0, green: 0.19, blue: 0.27) : .indigo).opacity(0.45 + 0.18 * Double(i))))
+            }
+        }.clipShape(RoundedRectangle(cornerRadius: theme.basketCorner * 0.45))
     }
 }

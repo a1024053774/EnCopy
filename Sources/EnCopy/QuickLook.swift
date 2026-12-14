@@ -13,6 +13,8 @@ import Quartz
 final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
     static let shared = QuickLook()
 
+    private weak var basketScreen: NSScreen?
+    private var moveInBasket: ((Int, Bool) -> URL?)?
     private var urls: [URL] = []
 
     /// Called when the window closes, to give the keyboard back.
@@ -29,9 +31,11 @@ final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegat
 
     func close() { QLPreviewPanel.shared()?.orderOut(nil) }
 
-    func show(_ urls: [URL], at index: Int) {
+    func show(_ urls: [URL], at index: Int, screen: NSScreen? = nil, moveInBasket: ((Int, Bool) -> URL?)? = nil) {
         guard !urls.isEmpty, let panel = QLPreviewPanel.shared() else { return }
         self.urls = urls
+        self.moveInBasket = moveInBasket
+        basketScreen = screen
         isLending = true
         let front = NSWorkspace.shared.frontmostApplication
         if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier { before = front }
@@ -42,6 +46,25 @@ final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegat
         panel.reloadData()
         panel.currentPreviewItemIndex = index
         panel.makeKeyAndOrderFront(nil)
+        // Nonactivating search panels do not change the system's main screen.
+        // Keep Quick Look beside the basket even when it opens on a second display.
+        followBasket(panel, on: screen)
+    }
+
+    // Quick Look adjusts its frame again when the next document has loaded.
+    // A deliberate drag chooses the screen for subsequent documents instead.
+    func windowDidChangeScreen(_ notification: Notification) {
+        guard basketScreen != nil, let panel = notification.object as? QLPreviewPanel, panel.isVisible else { return }
+        if NSEvent.pressedMouseButtons != 0 { basketScreen = panel.screen }
+        followBasket(panel, on: basketScreen)
+    }
+
+    private func followBasket(_ panel: QLPreviewPanel, on screen: NSScreen?) {
+        if let screen, screen != panel.screen {
+            let area = screen.visibleFrame
+            panel.setFrameOrigin(NSPoint(x: area.midX - panel.frame.width / 2,
+                                         y: area.midY - panel.frame.height / 2))
+        }
     }
 
     func take(_ panel: QLPreviewPanel) {
@@ -53,6 +76,8 @@ final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegat
         panel.dataSource = nil
         panel.delegate = nil
         urls = []
+        moveInBasket = nil
+        basketScreen = nil
         // The app you were in comes back to the front, so ⏎ pastes into it.
         // As it does, EnCopy stops being the active app and the line's search
         // loses the keyboard; were the lending over by then, the search would
@@ -97,18 +122,30 @@ final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegat
         // ⌘Y again, Return or Escape closes it; the keyboard goes back to
         // the line's search, so ⏎ never lands in Quick Look (review #12).
         let closes = (event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers?.lowercased() == "y")
-            || event.keyCode == 36 || event.keyCode == 53
+            || event.keyCode == 36 || event.keyCode == 53 || event.keyCode == 49
         if closes {
+            if event.keyCode == 49 && event.isARepeat { return true }
             MainActor.assumeIsolated { panel.orderOut(nil) }
             return true
         }
         let step: Int
         switch Int(event.keyCode) {
-        case 123: step = -1 // left arrow
-        case 124: step = 1 // right arrow
+        case 123, 126: step = -1 // left arrow
+        case 124, 125: step = 1 // right arrow
         default: return false
         }
         return MainActor.assumeIsolated {
+            let vertical = event.keyCode >= 125
+            if let moveInBasket {
+                if let url = moveInBasket(step, vertical) {
+                    urls = [url]
+                    panel.reloadData()
+                    panel.currentPreviewItemIndex = 0
+                    followBasket(panel, on: basketScreen)
+                }
+                return true
+            }
+            if vertical { return false }
             let next = panel.currentPreviewItemIndex + step
             guard urls.indices.contains(next) else { return true }
             panel.currentPreviewItemIndex = next
