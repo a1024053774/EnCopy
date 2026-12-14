@@ -23,6 +23,8 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 
 ## Decisions so far
 
+- [T-140 Windows 安装 0.5.0](tickets/T-140-windows-daily.md) 验证独立目录升级、保留旧程序与登录项开关。
+
 - [T-139 Windows 旧版原地升级](tickets/T-139-windows-045-upgrade.md) 会镜像程序目录，可能移除混放的个人文件。恢复原 ZIP 文件名之前必须考虑尚未升级的用户。
 
 - [T-135 两端更新的性能口径与已有发布](tickets/T-135-performance-release-evidence.md) 记录 Mac 首行到位和 Windows 查询、预览各自的对照。两端 0.5.0 同一正式发布。
