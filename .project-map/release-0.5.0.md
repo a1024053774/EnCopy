@@ -20,7 +20,7 @@
 ## 安装和升级
 
 - **Mac** · 0.4.2 及以上可从菜单栏更新。首次安装或从 0.4.1 及更早版本升级，请下载 [EnCopy.dmg](https://github.com/a1024053774/EnCopy/releases/download/v0.5.0/EnCopy.dmg)，退出旧版，再拖进「应用程序」。支持 macOS 14 及以上的 Apple 芯片和 Intel Mac。本版未经 Apple 公证。首次打开若被拦截，到「系统设置 → 隐私与安全性」点「仍要打开」。
-- **Windows 64 位** · 从托盘退出旧版，下载下方的 Windows x64 ZIP，解压到全新的专用文件夹（例如 `%LOCALAPPDATA%\Programs\EnCopy-0.5.0\`），再打开 EnCopy.exe。不要和个人文件混放。旧版原地更新会镜像整个程序目录，可能移除其他文件。历史保留在独立的数据目录。自带 .NET，使用自签名证书。若 SmartScreen 拦截，点「更多信息 → 仍要运行」。
+- **Windows 64 位** · 本次请手动升级。从托盘退出旧版，下载 [EnCopy-windows-x64-0.5.0.zip](https://github.com/a1024053774/EnCopy/releases/download/v0.5.0/EnCopy-windows-x64-0.5.0.zip)，解压到全新的专用文件夹（例如 `%LOCALAPPDATA%\Programs\EnCopy-0.5.0\`），再打开 EnCopy.exe。不要和个人文件混放。旧版原地更新会镜像整个程序目录，可能移除其他文件。历史保留在独立的数据目录。原先勾了「登录时打开」的话，请在新版设置中关一次再打开，让下次登录启动新版。自带 .NET，使用自签名证书。若 SmartScreen 拦截，点「更多信息 → 仍要运行」。
 
 ---
 
@@ -30,4 +30,6 @@
 
 **Windows** · With 50,000 test items, the median time for a paged search for “a” (up to 200 results) fell from 72 to 40 ms (seven runs), and the cleanup preview took 601 instead of 1007 ms (five runs). These measure the operations before and after each optimization, excluding display and file deletion. Pinyin composition now waits for confirmed text. You can also copy 8K images.
 
-On Mac, update from the menu bar. On macOS 14 or later, drag EnCopy from the DMG into Applications. Install manually for 0.4.1 and earlier. This build is not notarized. If blocked, use System Settings → Privacy & Security → Open Anyway. On 64-bit Windows, quit the old copy, extract the Windows x64 ZIP below to a new dedicated folder, and run EnCopy.exe. The old updater mirrors the program directory and can remove unrelated files. Your history stays in a separate data folder. The app is self-signed. If SmartScreen intervenes, choose More info → Run anyway.
+On Mac, update from the menu bar. On macOS 14 or later, drag EnCopy from the DMG into Applications. Install manually for 0.4.1 and earlier. This build is not notarized. If blocked, use System Settings → Privacy & Security → Open Anyway.
+
+On 64-bit Windows, upgrade manually. Quit the old copy, extract [EnCopy-windows-x64-0.5.0.zip](https://github.com/a1024053774/EnCopy/releases/download/v0.5.0/EnCopy-windows-x64-0.5.0.zip) to a new dedicated folder, and run EnCopy.exe. The old updater mirrors the program directory and can remove unrelated files. Your history stays in a separate data folder. If you use Open at login, turn it off and back on in the new app to register its location. The app is self-signed. If SmartScreen intervenes, choose More info → Run anyway.
