@@ -413,6 +413,7 @@ public sealed class Line : INotifyPropertyChanged
         {
             var next = value ?? string.Empty;
             if (_query == next) return;
+            _pickedAfterTyping = false;
             _query = next;
             OnPropertyChanged();
             RefreshCurrentView();
@@ -505,6 +506,13 @@ public sealed class Line : INotifyPropertyChanged
         {
             if (ReferenceEquals(_basketPicked, value)) return;
             _basketPicked = value;
+            if (_basketSubPickedFile is { } file &&
+                (value is null || !StringComparer.OrdinalIgnoreCase.Equals(value.FilePath, _basketExpandedPath) ||
+                 !value.FileTargets.Contains(file, StringComparer.OrdinalIgnoreCase)))
+            {
+                _basketSubPickedFile = null;
+                OnPropertyChanged(nameof(BasketSubPickedFile));
+            }
             OnPropertyChanged();
         }
     }
@@ -1371,6 +1379,7 @@ public sealed class Line : INotifyPropertyChanged
     public void CloseBasket()
     {
         if (!BasketOpen) return;
+        _pickedAfterTyping = false;
         BasketOpen = false;
         _basketGroups.Clear();
         _basketKindCounts.Clear();
@@ -1430,6 +1439,7 @@ public sealed class Line : INotifyPropertyChanged
         var match = FlattenBasketNotes().FirstOrDefault(n => string.Equals(Path.GetFullPath(n.FilePath), stackFull, StringComparison.OrdinalIgnoreCase));
         if (match is not null) BasketPicked = match;
         _basketExpandedPath = stackFull;
+        _pickedAfterTyping = true;
         _basketSubPickedFile = files.First(f => string.Equals(f, filePath, StringComparison.OrdinalIgnoreCase));
         OnPropertyChanged(nameof(BasketExpandedPath));
         OnPropertyChanged(nameof(BasketSubPickedFile));
@@ -1437,8 +1447,24 @@ public sealed class Line : INotifyPropertyChanged
         return true;
     }
 
+    private bool _pickedAfterTyping;
+    internal bool HasFilePreview => BasketOpen && BasketPicked is
+        { IsMovedAway: false, Kind: ItemKind.Image or ItemKind.File or ItemKind.Video };
+    internal bool SpacePreviews => HasFilePreview && (Query.Length == 0 || _pickedAfterTyping);
+
+    internal void ResumeBasketTyping()
+    {
+        if (!_pickedAfterTyping || Query.Length == 0) return;
+        _pickedAfterTyping = false;
+        OnPropertyChanged(nameof(SpacePreviews));
+    }
+
     public void SelectBasketRow(Note note)
     {
+        bool sameRow = ReferenceEquals(note, BasketPicked);
+        bool changedHint = sameRow && !_pickedAfterTyping && Query.Length > 0;
+        _pickedAfterTyping = true;
+        if (changedHint) OnPropertyChanged(nameof(SpacePreviews));
         BasketPicked = note;
         if (_basketSubPickedFile is not null)
         {
@@ -1705,6 +1731,7 @@ public sealed class Line : INotifyPropertyChanged
 
     public bool MoveBasketPick(int step)
     {
+        _pickedAfterTyping = true;
         // 若当前选中的文件叠已展开（Ctrl+↓），↑↓ 先在展开的子文件间逐行行走（对齐 Line.swift:352）
         if (_basketExpandedPath is { } exp &&
             BasketPicked is not null &&
@@ -1784,6 +1811,7 @@ public sealed class Line : INotifyPropertyChanged
 
     public void MoveBasketGroup(int step)
     {
+        _pickedAfterTyping = true;
         if (_basketGroups.Count == 0) return;
         _basketSubPickedFile = null;
         OnPropertyChanged(nameof(BasketSubPickedFile));

@@ -23,6 +23,14 @@
                 ClipToBounds="True" />
 
         <!-- 搜索框与可展开篮子列表（水平居中在绳子正下方） -->
+        <Border x:Name="PhotoFrame" Grid.Row="1" HorizontalAlignment="Left" VerticalAlignment="Top"
+                Visibility="Collapsed" IsHitTestVisible="False" BorderThickness="1" Padding="9">
+            <StackPanel>
+                <Image x:Name="BasketPhoto" Stretch="Uniform" />
+                <TextBlock x:Name="PhotoName" Margin="0,7,0,0" FontSize="12" FontWeight="SemiBold"
+                           TextAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </Border>
         <Border x:Name="SearchShell"
                 Grid.Row="1"
                 HorizontalAlignment="Center"

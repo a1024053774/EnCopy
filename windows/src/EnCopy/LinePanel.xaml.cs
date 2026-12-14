@@ -155,6 +155,9 @@ public static class LineKeyRouter
             {
                 switch (key)
                 {
+                    case Key.Space when !hasQuerySelection && caretAtEnd && line.SpacePreviews && openQuickLook is not null:
+                        openQuickLook();
+                        return true;
                     case Key.Down:
                         line.VerticalArrow(1);
                         return true;
@@ -410,6 +413,7 @@ public partial class LinePanel : Window
 
         _line.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName == nameof(Line.BasketGroups)) _photoPath = null;
             if (string.Equals(e.PropertyName, nameof(Line.BasketOpen), StringComparison.Ordinal) && _line.BasketOpen && IsVisible)
             {
                 _motion.BounceRope(Motion.BasketTaut, bySummon: true);
@@ -420,6 +424,7 @@ public partial class LinePanel : Window
             }
         };
 
+        IsVisibleChanged += (_, _) => { if (!IsVisible) HideBasketPhoto(); };
         SearchShell.PreviewMouseLeftButtonDown += (_, _) =>
         {
             if (!_isPinnedBySummon)
@@ -428,6 +433,7 @@ public partial class LinePanel : Window
             }
         };
 
+        QueryBox.PreviewMouseLeftButtonDown += (_, _) => _line.ResumeBasketTyping();
         QueryBox.PreviewKeyDown += QueryBox_PreviewKeyDown;
         TextCompositionManager.AddPreviewTextInputStartHandler(QueryBox, QueryBox_PreviewTextInputStart);
         TextCompositionManager.AddPreviewTextInputUpdateHandler(QueryBox, QueryBox_PreviewTextInputUpdate);
@@ -942,6 +948,11 @@ public partial class LinePanel : Window
             ? Localization.L("Up/Down pick · Left/Right group · Enter paste · Ctrl+P pin · Esc close")
             : Localization.L("Left/Right pick · Tab filter · Ctrl+P pin · Down basket · Enter paste");
 
+        if (_line.HasFilePreview)
+            FooterHintText.Text = _line.SpacePreviews
+                ? Localization.L("Space  Preview   ·   ↑ ↓  Switch files   ·   Enter  Paste")
+                : Localization.L("Ctrl+Y  Preview   ·   ↑ ↓  Switch files   ·   Enter  Paste");
+        UpdateBasketPhoto(stripWidth);
         UpdateActiveFilterPill();
         UpdateConflictNotice(isDark);
         BuildRopeCanvasOnly(overrideCanvasWidth);
@@ -1423,6 +1434,58 @@ public partial class LinePanel : Window
         return new Rect(Left + rel.X, Top + rel.Y, w, h);
     }
 
+    private readonly PreviewImages _photos = new(640, 8);
+    private string? _photoPath;
+    private int _photoGeneration;
+
+    private void HideBasketPhoto()
+    {
+        _photoGeneration++;
+        _photos.Cancel();
+        _photoPath = null;
+        BasketPhoto.Source = null;
+        PhotoFrame.Visibility = Visibility.Collapsed;
+    }
+
+    private async void UpdateBasketPhoto(double width)
+    {
+        double room = (width - SearchShell.Width) / 2;
+        if (!_showBasketHandle || !_line.HasFilePreview || room < 132 || _line.BasketPicked is not { } row)
+        {
+            HideBasketPhoto();
+            return;
+        }
+        var path = _line.BasketSubPickedFile ??
+            (row.FileTargets.Count == 1 ? row.FileTargets[0] : row.FilePath);
+        if (!Note.IsImagePath(path)) { HideBasketPhoto(); return; }
+        PhotoFrame.Width = Math.Min(308, room - 22);
+        PhotoFrame.Margin = new Thickness(room - PhotoFrame.Width - 10, 2, 0, 0);
+        BasketPhoto.MaxHeight = Math.Max(96, _maxPanelHeight - ScreenPlacement.LineBandHeight - 65);
+        PhotoFrame.Background = ThemePalette.Brush(ThemePalette.CardFill(_line.Theme, PaperKind.Receipt));
+        PhotoFrame.BorderBrush = ThemePalette.Brush(ThemePalette.CardSoft(_line.Theme, PaperKind.Receipt));
+        PhotoFrame.CornerRadius = new CornerRadius(_line.Theme == LineTheme.Pixel ? 0 : 12);
+        PhotoName.Foreground = ThemePalette.Brush(ThemePalette.CardInk(_line.Theme, PaperKind.Receipt));
+        if (StringComparer.OrdinalIgnoreCase.Equals(_photoPath, path)) return;
+        HideBasketPhoto();
+        _photoPath = path;
+        var generation = _photoGeneration;
+        do
+        {
+            var result = await _photos.Load(path);
+            if (!IsVisible || generation != _photoGeneration) return;
+            if (!ReferenceEquals(BasketPhoto.Source, result))
+            {
+                PhotoName.Text = Path.GetFileName(path);
+                BasketPhoto.Source = result;
+                PhotoFrame.Visibility = result is null ? Visibility.Collapsed : Visibility.Visible;
+            }
+            // External files can also be referenced directly. Revalidate only
+            // the visible selection. Unchanged files reuse the decoded image.
+            if (result is null || (!FileList.IsManifestPath(row.FilePath) && DataFolder.Contains(path))) return;
+            await Task.Delay(1000);
+        } while (generation == _photoGeneration && IsVisible);
+    }
+
     private void RenderBasketSection(bool isDark)
     {
         if (!_line.BasketOpen)
@@ -1733,6 +1796,8 @@ public partial class LinePanel : Window
         bool caretAtEnd = QueryBox.SelectionLength == 0 && QueryBox.CaretIndex == QueryBox.Text.Length;
 
         var routedKey = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (e.IsRepeat && routedKey == Key.Space && _line.SpacePreviews && !composing &&
+            Keyboard.Modifiers == ModifierKeys.None && caretAtEnd) { e.Handled = true; return; }
         bool handled = LineKeyRouter.HandleKeyDown(
             routedKey,
             Keyboard.Modifiers,

@@ -18,12 +18,14 @@ namespace EnCopy;
 public sealed class QuickLookWindow : Window
 {
     private readonly QuickLookSession _session;
+    private readonly PreviewImages _images = new(2048, 1);
     private readonly LineTheme _theme;
     private readonly bool _dark;
     private TextBlock _kindText = null!;
     private Border _kindPill = null!;
     private TextBlock _titleText = null!;
     private TextBlock _counterText = null!;
+    private TextBlock _hintText = null!;
     private TextBlock _statusText = null!;
     private ContentControl _contentHost = null!;
 
@@ -59,7 +61,7 @@ public sealed class QuickLookWindow : Window
         Content = BuildShell();
         PreviewKeyDown += QuickLookWindow_PreviewKeyDown;
         SourceInitialized += (_, _) => TryEnableBlurBehind();
-        Closed += (_, _) => StopVideo();
+        Closed += (_, _) => { _images.Cancel(); StopVideo(); };
         RenderCurrent();
     }
 
@@ -123,11 +125,10 @@ public sealed class QuickLookWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 14, 0)
         };
-        var hintText = new TextBlock
+        _hintText = new TextBlock
         {
             FontSize = 11.5,
             Foreground = soft,
-            Text = Localization.L("Quick Look keyboard hint"),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -135,9 +136,9 @@ public sealed class QuickLookWindow : Window
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(_statusText, 0);
-        Grid.SetColumn(hintText, 1);
+        Grid.SetColumn(_hintText, 1);
         footer.Children.Add(_statusText);
-        footer.Children.Add(hintText);
+        footer.Children.Add(_hintText);
 
         var layout = new Grid();
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -189,10 +190,14 @@ public sealed class QuickLookWindow : Window
 
     public void RenderCurrent()
     {
+        _images.Cancel();
         StopVideo();
         var note = _session.Current;
         var content = QuickLookContentFactory.For(note);
 
+        _hintText.Text = _session.BrowsesFiles
+            ? Localization.L("↑ ↓  Switch files   ·   Space  Close")
+            : Localization.L("Quick Look keyboard hint");
         _kindText.Text = KindTitle(note.Kind);
         var tag = ThemePalette.TagColor(note.Kind);
         _kindPill.Background = ThemePalette.Brush(Color.FromArgb(0x38, tag.R, tag.G, tag.B));
@@ -223,34 +228,27 @@ public sealed class QuickLookWindow : Window
     private UIElement BuildImage(QuickLookContent content)
     {
         if (content.MediaPath is null) return BuildMissing();
-        try
+        var frame = new Border
         {
-            var bitmap = new BitmapImage();
-            bitmap.BeginInit();
-            bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.UriSource = new Uri(content.MediaPath);
-            bitmap.EndInit();
+            CornerRadius = new CornerRadius(10),
+            ClipToBounds = true,
+            Background = ThemePalette.Brush(_dark ? Color.FromRgb(0x12, 0x13, 0x16) : Color.FromRgb(0xEA, 0xE7, 0xDF))
+        };
+        _ = ShowImage(frame, content.MediaPath);
+        return frame;
+    }
 
-            var image = new Image
-            {
-                Source = bitmap,
-                Stretch = Stretch.Uniform,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            return new Border
-            {
-                CornerRadius = new CornerRadius(10),
-                ClipToBounds = true,
-                Background = ThemePalette.Brush(_dark ? Color.FromRgb(0x12, 0x13, 0x16) : Color.FromRgb(0xEA, 0xE7, 0xDF)),
-                Child = image
-            };
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or FileFormatException or UriFormatException)
+    private async Task ShowImage(Border frame, string path)
+    {
+        var bitmap = await _images.Load(path);
+        if (_contentHost.Content != frame) return;
+        if (bitmap is null)
         {
             _statusText.Text = Localization.L("The file could not be opened");
-            return BuildMissing();
+            frame.Child = BuildMissing();
+            return;
         }
+        frame.Child = new Image { Source = bitmap, Stretch = Stretch.Uniform };
     }
 
     private UIElement BuildText(Note note, QuickLookContent content)
@@ -464,6 +462,7 @@ public sealed class QuickLookWindow : Window
 
     private void QuickLookWindow_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Space && e.IsRepeat) { e.Handled = true; return; }
         if (!_session.HandleKey(e.Key, Keyboard.Modifiers, out bool closeRequested)) return;
         e.Handled = true;
         if (closeRequested)
@@ -593,4 +592,68 @@ public sealed class QuickLookWindow : Window
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmEnableBlurBehindWindow(IntPtr hwnd, ref DwmBlurBehind blurBehind);
+}
+
+
+// One loader per view. Only the latest selection can publish. Limit decoding
+// to one request at a time and release the source before updating the view.
+internal sealed class PreviewImages(int maxPixels, int capacity)
+{
+    private readonly SemaphoreSlim _decoder = new(1, 1);
+    private readonly Dictionary<string, (DateTime Date, long Size, BitmapSource Image)> _cache =
+        new(StringComparer.OrdinalIgnoreCase);
+    private CancellationTokenSource? _request;
+
+    public void Cancel()
+    {
+        _request?.Cancel();
+        _request?.Dispose();
+        _request = null;
+    }
+
+    public async Task<BitmapSource?> Load(string path)
+    {
+        Cancel();
+        _request = new CancellationTokenSource();
+        var token = _request.Token;
+        try
+        {
+            await Task.Delay(60, token);
+            await _decoder.WaitAsync(token);
+            try
+            {
+                var bitmap = await Task.Run(() => Decode(path), token);
+                return token.IsCancellationRequested ? null : bitmap;
+            }
+            finally { _decoder.Release(); }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or FileFormatException or ArgumentException or COMException)
+        {
+            return null;
+        }
+    }
+
+    private BitmapSource? Decode(string path)
+    {
+        var file = new FileInfo(path);
+        if (!file.Exists) return null;
+        if (_cache.TryGetValue(path, out var cached) && cached.Date == file.LastWriteTimeUtc && cached.Size == file.Length)
+            return cached.Image;
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var frame = BitmapFrame.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+        int width = frame.PixelWidth, height = frame.PixelHeight;
+        stream.Position = 0;
+        var bitmap = new BitmapImage();
+        bitmap.BeginInit();
+        bitmap.StreamSource = stream;
+        bitmap.CacheOption = BitmapCacheOption.OnLoad;
+        if (width >= height) bitmap.DecodePixelWidth = Math.Min(maxPixels, width);
+        else bitmap.DecodePixelHeight = Math.Min(maxPixels, height);
+        bitmap.EndInit();
+        bitmap.Freeze();
+        if (_cache.Count == capacity && !_cache.ContainsKey(path)) _cache.Remove(_cache.Keys.First());
+        _cache[path] = (file.LastWriteTimeUtc, file.Length, bitmap);
+        return bitmap;
+    }
 }

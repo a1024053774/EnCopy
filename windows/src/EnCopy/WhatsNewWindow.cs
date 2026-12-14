@@ -27,6 +27,68 @@ public sealed class WhatsNewWindow : Window
         var font = ThemePalette.CardFont(currentTheme, code: false);
 
         var panel = new StackPanel { Margin = new Thickness(24, 20, 24, 20) };
+        if (entry.ShowPreview)
+        {
+            Background = ThemePalette.Brush(ThemePalette.CardFill(currentTheme, PaperKind.Receipt));
+            panel.Children.Add(new TextBlock
+            {
+                Text = Localization.L("Pick a sample picture"), FontSize = 17, FontWeight = FontWeights.SemiBold,
+                Foreground = ink, FontFamily = font
+            });
+            var sample = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 8) };
+            var picture = new Border { Width = 164, Height = 104, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 10, 0) };
+            sample.Children.Add(picture);
+            var choices = new StackPanel();
+            var samples = new List<Button>();
+            void Select(int index)
+            {
+                picture.Background = Landscape(index);
+                for (int i = 0; i < samples.Count; i++)
+                {
+                    samples[i].BorderBrush = i == index ? ink : Brushes.Transparent;
+                    samples[i].FontWeight = i == index ? FontWeights.Bold : FontWeights.Normal;
+                }
+            }
+            foreach (var title in new[] { "Lake.png", "Dusk.png" })
+            {
+                int index = samples.Count;
+                var row = new StackPanel { Orientation = Orientation.Horizontal };
+                row.Children.Add(new Border { Background = Landscape(index), Width = 44, Height = 30, CornerRadius = new CornerRadius(4) });
+                row.Children.Add(new TextBlock { Text = title, Foreground = ink, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) });
+                var choice = new Button
+                {
+                    Content = row, Height = 48, Width = 148, Background = Background, BorderThickness = new Thickness(2),
+                    Margin = new Thickness(0, index == 1 ? 8 : 0, 0, 0)
+                };
+                choice.Click += (_, _) => Select(index);
+                samples.Add(choice);
+                choices.Children.Add(choice);
+            }
+            Select(0);
+            sample.Children.Add(choices);
+            panel.Children.Add(sample);
+            panel.Children.Add(new TextBlock
+            {
+                Text = Localization.L("Space  Preview   ·   ↑ ↓  Switch files   ·   Enter  Paste"),
+                Foreground = ink, Margin = new Thickness(0, 2, 0, 12), FontSize = 13, FontWeight = FontWeights.SemiBold
+            });
+
+            static DrawingBrush Landscape(int index)
+            {
+                var image = new DrawingGroup();
+                using (var canvas = image.Open())
+                {
+                    canvas.DrawRectangle(new LinearGradientBrush(index == 0 ? Colors.SteelBlue : Colors.Indigo,
+                        index == 0 ? Colors.Aquamarine : Colors.Coral, 90), null, new Rect(0, 0, 160, 100));
+                    canvas.DrawEllipse(Brushes.LemonChiffon, null, new Point(index == 0 ? 110 : 42, 30), 14, 14);
+                    canvas.DrawGeometry(index == 0 ? Brushes.Teal : Brushes.MediumPurple, null,
+                        Geometry.Parse("M0 68 L52 32 L160 78 L160 100 L0 100 Z"));
+                    canvas.DrawGeometry(index == 0 ? Brushes.DarkSlateGray : Brushes.SlateBlue, null,
+                        Geometry.Parse("M0 80 L125 48 L160 72 L160 100 L0 100 Z"));
+                }
+                return new DrawingBrush(image);
+            }
+        }
         if (entry.ShowTimings)
         {
             Background = ThemePalette.Brush(ThemePalette.CardFill(currentTheme, PaperKind.Receipt));

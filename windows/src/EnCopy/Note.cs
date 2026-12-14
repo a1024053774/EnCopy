@@ -168,6 +168,8 @@ public sealed class Note
     public Note WithPinned(bool pinned) =>
         new(FilePath, RelativePath, Title, Body, FullText, Kind, Link, UsedAt, pinned, IsMarkdown, AppName, FileTargets, IsMovedAway);
 
+    internal static bool IsImagePath(string path) => ImageExtensions.Contains(Path.GetExtension(path));
+
     public static Note? Load(
         string filePath,
         string relativePath,
@@ -185,7 +187,7 @@ public sealed class Note
 
         if (!File.Exists(filePath)) return null;
 
-        if (ImageExtensions.Contains(ext))
+        if (IsImagePath(filePath))
         {
             var fileName = Path.GetFileName(filePath);
             return new Note(filePath, relativePath, fileName, string.Empty, filePath, ItemKind.Image, null, usedAt, pinned, false, appName, [filePath]);
