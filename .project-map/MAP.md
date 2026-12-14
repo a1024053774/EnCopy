@@ -14,7 +14,8 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 - 改 bug 和测试用 `evidence-first-testing`；加兜底、兼容分支的改动在收尾时过一遍 `design-integrity-review`。
 - 词汇以 [CONTEXT.md](../CONTEXT.md) 为准。
 - Git 流程和清缓存的约定在 [AGENTS.md](../AGENTS.md)。
-- 最新发布 [0.5.0](https://github.com/a1024053774/EnCopy/releases/tag/v0.5.0)（2026-12-13）。[Mac](tickets/T-136-mac-speed-window.md) 与 [Windows](tickets/T-137-windows-speed-window.md) 的升级提示展示 5 万条历史下的耗时对照。Mac 仍可在应用内升级，Windows 用带版本号的 ZIP 手动安装到新目录。[下载与验证](tickets/T-138-mac-speed-release.md)。
+- 最新发布 [0.5.1](https://github.com/a1024053774/EnCopy/releases/tag/v0.5.1)（2026-12-14）。[Mac](tickets/T-142-basket-preview.md) 与 [Windows](tickets/T-143-windows-preview.md) 在篮子左侧看图、空格预览、↑↓ 连看文件，[←→ 临时浏览](tickets/T-145-horizontal-preview.md) 保持原贴回目标。Mac 在[直接查看文件叠](tickets/T-147-mac-stack-choice.md)时选中首件。[Windows 更新](tickets/T-141-windows-safe-update.md) 为新版另建目录。见[同发与日常安装](tickets/T-144-release-051.md)。
+- [0.5.0](https://github.com/a1024053774/EnCopy/releases/tag/v0.5.0)（2026-12-13）。[Mac](tickets/T-136-mac-speed-window.md) 与 [Windows](tickets/T-137-windows-speed-window.md) 的升级提示展示 5 万条历史下的耗时对照。Mac 仍可在应用内升级，Windows 用带版本号的 ZIP 手动安装到新目录。[下载与验证](tickets/T-138-mac-speed-release.md)。
 - 0.4.8（[发布页](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.8)，2026-12-13）。篮子与搜索先显示一批，补齐时保留有效选择。面板跟随七套主题。升级后可在[新东西窗口](tickets/T-133-visual-update.md)试用筛选。[发布与安装](tickets/T-134-publish-mac.md)。
 - 0.4.7（[发布页](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.7)，2026-12-07）：识图迁入独立子进程并配冷/热超时，卡住不再挡住后面的图，旧图后台串行补识别且让位给新截图，访达图/视频先按名字索引；长历史下放下绳子、搜索、打开篮子和批量清理全面提速；收起时圣诞灯停绘并跳过静止鼠标轮询；支持像素上限内的大 TIFF（[T-107](tickets/T-107-ocr-process.md)–[T-120](tickets/T-120-release-prep.md)）。0.4.6（2026-12-01）修复半秒内连续两次复制（[T-020](tickets/T-020-fast-copies.md)）并在「新东西」小窗公告 Windows 版预发布 [v0.4.5-windows](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows)（自带 .NET，功能对齐 Mac 0.4.5）。0.4.5（2026-11-29）带来绳子左右滑看篮子、篮子列表搜绳上、绳子打开时的快捷键、再打开一次弹设置。0.4.4（2026-11-26）带来圣诞季主题和「新东西」小窗。0.4.2 是第一个带应用内更新的版本（[T-053](tickets/T-053-in-app-update.md)）。
 - Windows 版的源码与脚本放在 `windows/`，单独开发 Windows 功能时不改 Mac 源码、打包脚本和产品页。Windows 包不能单独占 GitHub `releases/latest`，以免破坏 Mac 版对 `EnCopy.dmg` 的自动更新。
@@ -25,7 +26,7 @@ Windows 版：在独立目录 `windows/` 下用 C# / .NET 10 + WPF 构建行为�
 
 - [T-140 Windows 安装 0.5.0](tickets/T-140-windows-daily.md) 验证独立目录升级、保留旧程序与登录项开关。
 
-- [T-139 Windows 旧版原地升级](tickets/T-139-windows-045-upgrade.md) 会镜像程序目录，可能移除混放的个人文件。恢复原 ZIP 文件名之前必须考虑尚未升级的用户。
+- [T-139 Windows 旧版原地升级](tickets/T-139-windows-045-upgrade.md) 会镜像程序目录，可能移除混放的个人文件。后续发布始终使用带版本号的 ZIP，避开旧更新器。
 
 - [T-135 两端更新的性能口径与已有发布](tickets/T-135-performance-release-evidence.md) 记录 Mac 首行到位和 Windows 查询、预览各自的对照。两端 0.5.0 同一正式发布。
 
@@ -68,7 +69,7 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 ## Not yet specified
 
 - 真机：两次走查见各工单。没确认的：⏎ 飞向指针、菜单栏小夹子晃一下（截帧没抓到）、拖出、真的清掉一批再放回。
-- 0.5.0 以后的 Windows 发布节奏待定。首次预发布为 [v0.4.5-windows](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows)。
+- Windows 0.5.0、0.5.1 与 Mac 在同一正式发布。首次预发布为 [v0.4.5-windows](https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows)。
 
 ## Out of scope
 
@@ -82,8 +83,8 @@ GitHub 上的 issue 落成工单后，工单 frontmatter 记 `issue: <号>`，�
 
 | Doc | Covers | Verified |
 | --- | --- | --- |
-| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | 4de7d2d |
-| [README.md](../README.md) | `scripts/**`, `Package.swift` | 893ce2c |
-| [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | 893ce2c |
-| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | 893ce2c |
-| [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | 893ce2c |
+| [CONTEXT.md](../CONTEXT.md) | `Sources/**`, `windows/src/**` | af5540a |
+| [README.md](../README.md) | `scripts/**`, `Package.swift` | af5540a |
+| [README.en.md](../README.en.md) | `README.md`, `scripts/**`, `Package.swift` | af5540a |
+| [AGENTS.md](../AGENTS.md) | `scripts/**`, `windows/scripts/**` | af5540a |
+| [docs/index.html](../docs/index.html) | `Sources/**`, `scripts/build-app.sh` | af5540a |
