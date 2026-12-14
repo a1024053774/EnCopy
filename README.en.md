@@ -10,7 +10,7 @@ It is a modified version of Alejandro Buján's [Tendedero](https://github.com/al
 
 ## Download
 
-The latest version is [0.5.0](https://github.com/a1024053774/EnCopy/releases/latest). Download [EnCopy.dmg](https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg) and drag EnCopy into Applications. Requires macOS 14 or later; runs on Apple silicon and Intel.
+The latest version is [0.5.1](https://github.com/a1024053774/EnCopy/releases/latest). Download [EnCopy.dmg](https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg) and drag EnCopy into Applications. Requires macOS 14 or later and runs on Apple silicon and Intel.
 
 From 0.4.2 on, EnCopy updates itself from inside the app. Versions 0.4.1 and earlier (see the menu bar icon → About EnCopy) never tell you about updates: download the DMG once more and install it over the old one, and you won't need to again.
 
@@ -22,7 +22,7 @@ xattr -dr com.apple.quarantine /Applications/EnCopy.app
 
 ### Windows
 
-[EnCopy for Windows 0.5.0](https://github.com/a1024053774/EnCopy/releases/tag/v0.5.0) includes faster paged search and cleanup previews. The 0.4.5 updater can remove unrelated files in the app folder, so this upgrade is manual. On 64-bit Windows, quit the old app, download [EnCopy-windows-x64-0.5.0.zip](https://github.com/a1024053774/EnCopy/releases/download/v0.5.0/EnCopy-windows-x64-0.5.0.zip), extract it to a new dedicated folder such as `%LOCALAPPDATA%\Programs\EnCopy-0.5.0\`, and open `EnCopy.exe`. If you use Open at login, toggle it off and on in the new app to update the path. The app includes .NET and is self-signed. If SmartScreen blocks it, choose More info → Run anyway.
+[EnCopy for Windows 0.5.1](https://github.com/a1024053774/EnCopy/releases/tag/v0.5.1) adds picture and file previews in the basket. If you use 0.5.0 or earlier, upgrade manually. Older updaters can remove unrelated files next to the app. Future updates install in separate folders and keep previous copies. On 64-bit Windows, quit the old app, download [EnCopy-windows-x64-0.5.1.zip](https://github.com/a1024053774/EnCopy/releases/download/v0.5.1/EnCopy-windows-x64-0.5.1.zip), extract it to a new dedicated folder such as `%LOCALAPPDATA%\Programs\EnCopy-0.5.1\`, and open `EnCopy.exe`. If you use Open at login, toggle it off and on in the new app to update the path. The app includes .NET and is self-signed. If SmartScreen blocks it, choose More info → Run anyway.
 
 The rest of this page describes the Mac: on Windows, ⌥C is Alt+C and ⌘ is Ctrl. EnCopy on each computer keeps its own history; nothing is synced.
 
@@ -35,6 +35,12 @@ The rest of this page describes the Mac: on Windows, ⌥C is Alt+C and ⌘ is Ct
 <img src="promo/readme/en/summon.gif" width="720" alt="⌥C drops the line; → twice picks the link card; ⏎ pastes the link into the email being written">
 
 Press ⌥C and the line drops onto the screen the pointer is on and takes the keyboard; ← → picks an item, and ⏎ pastes it back into the front app. Pasting directly needs the Accessibility permission; without it, ⏎ only copies, and you press ⌘V. Double-clicking a card pastes it too.
+
+**Browse pictures and files in the basket**
+
+Press ⌥C, then ↓. Select a picture to see it on the left when there is room. Press Space for Quick Look even on a narrow screen. Browse files with ↑↓ and press Space again to return to your selection. You can still type spaces in a search and preview with ⌘Y. On Windows, use Alt+C and Ctrl+Y. The built-in Windows viewer shows file details only for some formats.
+
+![Lake.png selected with the preview on the left and keyboard hints below](promo/basket-0.5.1-en.png)
 
 ⌥C is the only global shortcut. Every other key works only while the line has the keyboard: Tab shows one kind (text, links, images, files), ⇧⏎ pastes words only, ⌘Y opens Quick Look, ⌘P pins, ⌘W tucks the line away, ⌘, opens Settings. What a card's menu does — Copy, Hold, Markup, Show in Finder and more — can have keys of your own in Settings → The line; none has one until you set it, and they too work only while the line has the keyboard.
 

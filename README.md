@@ -10,7 +10,7 @@ EnCopy 是 macOS 上的剪贴板 App：复制的东西和截图挂在屏幕顶�
 
 ## 下载
 
-最新版是 [0.5.0](https://github.com/a1024053774/EnCopy/releases/latest)。下载 [EnCopy.dmg](https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg)，把 EnCopy 拖进「应用程序」。需要 macOS 14 及以上，Apple 芯片和 Intel 都能用。
+最新版是 [0.5.1](https://github.com/a1024053774/EnCopy/releases/latest)。下载 [EnCopy.dmg](https://github.com/a1024053774/EnCopy/releases/latest/download/EnCopy.dmg)，把 EnCopy 拖进「应用程序」。需要 macOS 14 及以上，Apple 芯片和 Intel 都能用。
 
 0.4.2 起 EnCopy 在 App 里就能更新。还在用 0.4.1 或更早版本的（菜单栏图标 →「关于 EnCopy」里看版本号），这些版本不会提醒你更新，请重新下载一次 DMG 覆盖安装，之后就不用再手动下了。
 
@@ -22,9 +22,9 @@ xattr -dr com.apple.quarantine /Applications/EnCopy.app
 
 ### Windows 版
 
-[EnCopy for Windows 0.5.0](https://github.com/a1024053774/EnCopy/releases/tag/v0.5.0) 加快了分页搜索和清理预览。旧版原地升级可能删除程序目录里混放的文件，这次请手动升级。先退出旧版，在 64 位 Windows 上下载 [EnCopy-windows-x64-0.5.0.zip](https://github.com/a1024053774/EnCopy/releases/download/v0.5.0/EnCopy-windows-x64-0.5.0.zip)，解压到新的专用文件夹（比如 `%LOCALAPPDATA%\Programs\EnCopy-0.5.0\`），双击 `EnCopy.exe`。如果原来勾了「登录时打开」，在新版设置中关一次再打开，让系统记住新路径。包里自带 .NET，使用自签名证书。如果 SmartScreen 拦截，点「更多信息 → 仍要运行」。
+[EnCopy for Windows 0.5.1](https://github.com/a1024053774/EnCopy/releases/tag/v0.5.1) 支持在篮子里预览图片和文件。0.5.0 及更早版本的更新器可能误删程序旁的个人文件，请手动升级一次。以后自动更新会为每一版新建文件夹，保留旧版和旁边的文件。先退出旧版，在 64 位 Windows 上下载 [EnCopy-windows-x64-0.5.1.zip](https://github.com/a1024053774/EnCopy/releases/download/v0.5.1/EnCopy-windows-x64-0.5.1.zip)，解压到新的专用文件夹（比如 `%LOCALAPPDATA%\Programs\EnCopy-0.5.1\`），双击 `EnCopy.exe`。如果原来勾了「登录时打开」，在新版设置中关一次再打开，让系统记住新路径。包里自带 .NET，使用自签名证书。如果 SmartScreen 拦截，点「更多信息 → 仍要运行」。
 
-下面的说明以 Mac 为例：在 Windows 上 ⌥C 是 Alt+C，⌘ 换成 Ctrl。两台电脑上的 EnCopy 各记各的，什么都不同步。
+下文以 Mac 为例。在 Windows 上，⌥C 换成 Alt+C，⌘ 换成 Ctrl。两台电脑上的 EnCopy 各记各的，什么都不同步。
 
 想按 ⏎ 直接贴，在「系统设置 → 隐私与安全性 → 辅助功能」里打开 EnCopy。
 
@@ -35,6 +35,12 @@ xattr -dr com.apple.quarantine /Applications/EnCopy.app
 <img src="promo/readme/zh/summon.gif" width="720" alt="按 ⌥C，绳子落下来；按 → 两次选中链接那张纸，按 ⏎，链接贴进了正在写的邮件">
 
 按 ⌥C，绳子落到指针所在的那块屏并拿到键盘，← → 挑一件，⏎ 贴回前台 App。直接贴要「辅助功能」权限，没有的话 ⏎ 只复制，再按 ⌘V。双击一张纸也是直接贴。
+
+**在篮子里看图片和文件**
+
+按 ⌥C 再按 ↓，左侧空间够时，选中图片就能看到大图。窄屏也能直接按空格预览。选中文件后按空格打开快速查看，用 ↑↓ 连看文件，再按空格回到当前项。输入多词搜索时，空格照常输入，⌘Y 也能打开预览。Windows 用 Alt+C 和 Ctrl+Y，内置预览对部分文档只显示文件信息。
+
+![选中 Lake.png 后，左侧显示湖景，下方是空格和方向键提示](promo/basket-0.5.1.png)
 
 ⌥C 是唯一的全局快捷键。别的键只在绳子拿到键盘时有效：Tab 只看一种（文字、链接、图片、文件），⇧⏎ 只贴字，⌘Y 快速查看，⌘P 收藏，⌘W 收起绳子，⌘, 打开设置。右键菜单里的复制、拿在手上、标记、在访达中显示这些事，可以在设置 → 晾衣绳里自己设快捷键，默认都没有，也只在绳子拿到键盘时有效。
 
