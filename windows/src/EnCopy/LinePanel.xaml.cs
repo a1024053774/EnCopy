@@ -1455,7 +1455,8 @@ public partial class LinePanel : Window
             HideBasketPhoto();
             return;
         }
-        var path = _line.BasketSubPickedFile ?? row.FileTargets.FirstOrDefault() ?? row.FilePath;
+        var path = _line.BasketSubPickedFile ??
+            (row.FileTargets.Count == 1 ? row.FileTargets[0] : row.FilePath);
         if (!Note.IsImagePath(path)) { HideBasketPhoto(); return; }
         PhotoFrame.Width = Math.Min(308, room - 22);
         PhotoFrame.Margin = new Thickness(room - PhotoFrame.Width - 10, 2, 0, 0);
@@ -1478,9 +1479,9 @@ public partial class LinePanel : Window
                 BasketPhoto.Source = result;
                 PhotoFrame.Visibility = result is null ? Visibility.Collapsed : Visibility.Visible;
             }
-            // A file list points outside the watched folders. Revalidate only
+            // External files can also be referenced directly. Revalidate only
             // the visible selection. Unchanged files reuse the decoded image.
-            if (!FileList.IsManifestPath(row.FilePath) || result is null) return;
+            if (result is null || (!FileList.IsManifestPath(row.FilePath) && DataFolder.Contains(path))) return;
             await Task.Delay(1000);
         } while (generation == _photoGeneration && IsVisible);
     }

@@ -25,6 +25,7 @@ public sealed class QuickLookWindow : Window
     private Border _kindPill = null!;
     private TextBlock _titleText = null!;
     private TextBlock _counterText = null!;
+    private TextBlock _hintText = null!;
     private TextBlock _statusText = null!;
     private ContentControl _contentHost = null!;
 
@@ -124,13 +125,10 @@ public sealed class QuickLookWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 14, 0)
         };
-        var hintText = new TextBlock
+        _hintText = new TextBlock
         {
             FontSize = 11.5,
             Foreground = soft,
-            Text = _session.FromBasket
-                ? Localization.L("↑ ↓  Switch files   ·   Space  Close")
-                : Localization.L("Quick Look keyboard hint"),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -138,9 +136,9 @@ public sealed class QuickLookWindow : Window
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(_statusText, 0);
-        Grid.SetColumn(hintText, 1);
+        Grid.SetColumn(_hintText, 1);
         footer.Children.Add(_statusText);
-        footer.Children.Add(hintText);
+        footer.Children.Add(_hintText);
 
         var layout = new Grid();
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -197,6 +195,9 @@ public sealed class QuickLookWindow : Window
         var note = _session.Current;
         var content = QuickLookContentFactory.For(note);
 
+        _hintText.Text = _session.BrowsesFiles
+            ? Localization.L("↑ ↓  Switch files   ·   Space  Close")
+            : Localization.L("Quick Look keyboard hint");
         _kindText.Text = KindTitle(note.Kind);
         var tag = ThemePalette.TagColor(note.Kind);
         _kindPill.Background = ThemePalette.Brush(Color.FromArgb(0x38, tag.R, tag.G, tag.B));

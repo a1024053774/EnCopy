@@ -23,7 +23,8 @@ public sealed class QuickLookSession
     public IReadOnlyList<Note> Items => _items;
     public int Index { get; private set; }
     public bool IsOpen { get; private set; }
-    internal bool FromBasket => _basket is not null;
+    internal bool BrowsesFiles => _basket is not null &&
+        Items[Index].Kind is ItemKind.File or ItemKind.Image or ItemKind.Video;
     public Note Current => _member ?? Items[Index];
 
     /// <summary>
@@ -72,8 +73,12 @@ public sealed class QuickLookSession
             var row = items[index];
             if (FileList.IsManifestPath(row.FilePath))
             {
-                var file = row == line.BasketPicked ? line.BasketSubPickedFile : null;
-                file ??= row.FileTargets.FirstOrDefault(Path.Exists);
+                var files = FileList.PresentPaths(row.FilePath);
+                var selected = row == line.BasketPicked ? line.BasketSubPickedFile : null;
+                // A whole stack previews as a list. Only drill down when the
+                // selection represents a single file to paste.
+                var file = selected is not null && files.Contains(selected, StringComparer.OrdinalIgnoreCase)
+                    ? selected : files.Count == 1 ? files[0] : null;
                 if (file is not null) session._member = Note.Load(file, file, row.UsedAt);
             }
         }
@@ -130,14 +135,14 @@ public sealed class QuickLookSession
         closeRequested = false;
         if (!IsOpen) return false;
 
-        if (_basket is not null && modifiers == ModifierKeys.None && key is Key.Up or Key.Down)
+        if (BrowsesFiles && modifiers == ModifierKeys.None && key is Key.Up or Key.Down)
         {
             MoveFile(key == Key.Up ? -1 : 1);
             return true;
         }
 
         bool closes =
-            (_basket is not null && key == Key.Space && modifiers == ModifierKeys.None) ||
+            (BrowsesFiles && key == Key.Space && modifiers == ModifierKeys.None) ||
             (modifiers == ModifierKeys.Control && key == Key.Y) ||
             (modifiers == ModifierKeys.None && key is Key.Escape or Key.Enter or Key.Return);
         if (closes)

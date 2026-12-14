@@ -1177,6 +1177,9 @@ public static class Program
         Check(basketSession.Index == 1 && ReferenceEquals(basketSession.Current, expectedBasket[1]),
             "Basket quicklook starts at picked basket row");
 
+        Check(!basketSession.HandleKey(Key.Up, ModifierKeys.None, out _) &&
+              !basketSession.HandleKey(Key.Down, ModifierKeys.None, out _),
+              "A normal note keeps vertical arrows for the text viewer");
         Check(basketSession.HandleKey(Key.Left, ModifierKeys.None, out _) &&
               basketSession.Current == expectedBasket[0], "Left browses the neighbouring note");
         basketSession.Close();
@@ -2783,6 +2786,10 @@ public static class Program
             var inBasketStack = line.BasketGroups.SelectMany(g => g.Rows).First(r => string.Equals(r.Note.FilePath, stackNote.FilePath, StringComparison.OrdinalIgnoreCase)).Note;
             line.SelectBasketRow(inBasketStack);
 
+            var whole = QuickLookSession.Open(line)!;
+            var wholePreview = QuickLookContentFactory.For(whole.Current);
+            var allMembers = wholePreview.Files.Select(entry => entry.Path).ToArray();
+            whole.Close();
             bool stackOpened = LineKeyRouter.HandleKeyDown(
                 Key.Down,
                 ModifierKeys.Control,
@@ -2801,6 +2808,22 @@ public static class Program
             Check(string.Equals(line.BasketSubPickedFile, Path.GetFullPath(f2), StringComparison.OrdinalIgnoreCase),
                 $"Downx2 inside expanded stack selects second file beta.pdf, got '{line.BasketSubPickedFile}'");
 
+            var secondA = Path.Combine(extDir, "orchard-apple.pdf");
+            var secondB = Path.Combine(extDir, "orchard-pear.pdf");
+            File.WriteAllText(secondA, "apple");
+            File.WriteAllText(secondB, "pear");
+            var orchard = FileList.Make([secondA, secondB])!;
+            history.RecordFileList(orchard);
+            line.Query = "orchard";
+            Check(line.BasketPicked?.FilePath == orchard, "Search selects the other stack");
+            var searched = QuickLookSession.Open(line)!;
+            var searchedMembers = QuickLookContentFactory.For(searched.Current).Files.Select(entry => entry.Path);
+            Check(line.BasketSubPickedFile is null && searchedMembers.SequenceEqual([secondA, secondB]),
+                "A different search result never inherits a previous stack member");
+            Check(allMembers.SequenceEqual([f1, f2, f3]), "The whole stack previews exactly the files that Enter will paste");
+            searched.Close();
+            line.Query = "";
+            Check(line.PickBasketSubFile(inBasketStack.FilePath, f2), "Select beta again after clearing the search");
             int opened = 0;
             bool PreviewSpace(bool ime, bool selection = false) =>
                 LineKeyRouter.HandleKeyDown(Key.Space, ModifierKeys.None, ime, line.Query, selection, line,

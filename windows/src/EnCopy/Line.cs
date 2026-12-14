@@ -506,6 +506,13 @@ public sealed class Line : INotifyPropertyChanged
         {
             if (ReferenceEquals(_basketPicked, value)) return;
             _basketPicked = value;
+            if (_basketSubPickedFile is { } file &&
+                (value is null || !StringComparer.OrdinalIgnoreCase.Equals(value.FilePath, _basketExpandedPath) ||
+                 !value.FileTargets.Contains(file, StringComparer.OrdinalIgnoreCase)))
+            {
+                _basketSubPickedFile = null;
+                OnPropertyChanged(nameof(BasketSubPickedFile));
+            }
             OnPropertyChanged();
         }
     }
