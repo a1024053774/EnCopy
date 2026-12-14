@@ -328,6 +328,7 @@ enum WhatsNew {
         var link: Link? = nil
         var showsBasket = false
         var showsSpeed = false
+        var showsPreview = false
     }
 
     struct Link: Equatable {
@@ -339,7 +340,10 @@ enum WhatsNew {
     static let windowsRelease = URL(string: "https://github.com/a1024053774/EnCopy/releases/tag/v0.4.5-windows")!
 
     static var entries: [String: Entry] {
-        ["0.5.0": Entry(points: [L("Long history? Start searching or picking from the first batch while the counts fill in.")],
+        ["0.5.1": Entry(points: [L("Select a picture to see it on the left. Only the selected picture loads a larger preview."),
+                                 L("Press Space for Quick Look. Use ↑ and ↓ to browse files, then press Space to return.")],
+                        theme: nil, showsPreview: true),
+         "0.5.0": Entry(points: [L("Long history? Start searching or picking from the first batch while the counts fill in.")],
                         theme: nil, showsBasket: true, showsSpeed: true),
          "0.4.8": Entry(points: [L("Your basket now matches all seven themes. The stripe marks the selected item."),
                                  L("Long history? Start searching or picking from the first batch while the counts fill in.")],

@@ -144,7 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // ⌘Y opens Quick Look on the pick, and closes it again.
         searchBar.onQuickLook = { [weak self] in
             if QuickLook.shared.isOpen { QuickLook.shared.close(); return }
-            self?.line.quickLookPick()
+            self?.line.quickLookPick(on: self?.searchBar.screen)
         }
         QuickLook.shared.onClosed = { [weak self] in self?.searchBar.refocus() }
         searchBar.keepsOpen = { QuickLook.shared.isLending }

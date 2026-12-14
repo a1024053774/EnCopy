@@ -308,3 +308,7 @@
 "Before" = "Before";
 "After" = "After";
 "50,000 sample notes · Median of 3 runs from key press to first row in place." = "50,000 sample notes · Median of 3 runs from key press to first row in place.";
+"Switch files" = "Switch files";
+"Pick a sample picture" = "Pick a sample picture";
+"Select a picture to see it on the left. Only the selected picture loads a larger preview." = "Select a picture to see it on the left. Only the selected picture loads a larger preview.";
+"Press Space for Quick Look. Use ↑ and ↓ to browse files, then press Space to return." = "Press Space for Quick Look. Use ↑ and ↓ to browse files, then press Space to return.";

@@ -35,6 +35,7 @@ final class SearchBar: NSObject, NSWindowDelegate {
     /// A key of your own (T-085): what it is the key of, for the pick.
     var onAction: (LineAction) -> Void = { _ in }
 
+    var screen: NSScreen? { panel.screen }
     var isShown: Bool { panel.isVisible }
     /// Whether `window` is the search field's own panel.
     func owns(_ window: NSWindow?) -> Bool { window === panel }
@@ -43,10 +44,57 @@ final class SearchBar: NSObject, NSWindowDelegate {
     private var lineFrame = NSRect.zero
     private var watching: AnyCancellable?
 
+    private let preview = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                  backing: .buffered, defer: false)
+    private var selection: AnyCancellable?
+    private var previewQueued = false
+    private var loading: Task<Void, Never>?
+
+    private func updatePreview() {
+        loading?.cancel()
+        preview.orderOut(nil)
+        preview.contentView = nil
+        guard panel.isVisible, line.basketHasPreview, let row = line.basketPick,
+              let screen = panel.screen else { return }
+        let width = min(308, panel.frame.minX - screen.visibleFrame.minX - 24)
+        guard width >= 112 else { return }
+        let file = line.basketSubPick
+        loading = Task { [weak self] in
+            // Coalesce repeats before touching the disk. The serial decoder also
+            // drops cancelled work queued behind a large photo.
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled, let result = await BasketImages.shared.load(row: row, file: file),
+                  !Task.isCancelled, let self, panel.isVisible, line.basketOpen,
+                  line.basketPick == row, line.basketSubPick == file else { return }
+            let height = min(panel.frame.height, max(120, width * CGFloat(result.image.height) / CGFloat(result.image.width) + 42))
+            preview.setFrame(NSRect(x: panel.frame.minX - width - 10, y: panel.frame.maxY - height,
+                                    width: width, height: height), display: false)
+            preview.contentView = NSHostingView(rootView: BasketPhoto(image: result.image, title: result.name, theme: line.theme))
+            preview.orderFront(nil)
+        }
+    }
+
     init(line: Line) {
         self.line = line
         panel = SearchPanel()
         super.init()
+        preview.animationBehavior = .none
+        preview.isOpaque = false
+        preview.isReleasedWhenClosed = false
+        preview.ignoresMouseEvents = true
+        preview.backgroundColor = .clear
+        preview.hidesOnDeactivate = false
+        preview.level = .floating
+        preview.collectionBehavior = panel.collectionBehavior
+        selection = Publishers.CombineLatest4(line.$basketPick, line.$basketSubPick, line.$theme, line.$basketMediaRevision)
+            .sink { [weak self] _ in
+                guard let self, !previewQueued else { return }
+                previewQueued = true
+                DispatchQueue.main.async { [weak self] in
+                    self?.previewQueued = false
+                    self?.updatePreview()
+                }
+            }
         panel.delegate = self
         panel.owner = self
         panel.contentView = NSHostingView(rootView: SearchField(
@@ -65,6 +113,7 @@ final class SearchBar: NSObject, NSWindowDelegate {
         self.lineFrame = lineFrame
         place(open: line.basketOpen)
         panel.makeKeyAndOrderFront(nil)
+        updatePreview()
     }
 
     /// Just the field, or the field with the basket list under it, its top
@@ -76,10 +125,12 @@ final class SearchBar: NSObject, NSWindowDelegate {
                         : NSSize(width: 340, height: 40)
         panel.setFrame(NSRect(x: lineFrame.midX - size.width / 2, y: lineFrame.minY - size.height - 6,
                               width: size.width, height: size.height), display: true)
+        updatePreview()
     }
 
     func hide() {
         panel.orderOut(nil)
+        updatePreview()
     }
 
     /// Takes the keyboard back, after Quick Look had it.
@@ -116,6 +167,8 @@ final class SearchBar: NSObject, NSWindowDelegate {
         if let action = LineAction.matching(event) { onAction(action); return true }
         guard mods.isEmpty else { return false }
         switch event.keyCode {
+        case UInt16(kVK_Space) where caretAtEnd && line.spacePreviews:
+            if !event.isARepeat { onQuickLook() }
         case UInt16(kVK_LeftArrow) where caretAtEnd: onMove(-1)
         case UInt16(kVK_RightArrow) where caretAtEnd: onMove(1)
         case UInt16(kVK_DownArrow): onVertical(1)
@@ -246,6 +299,7 @@ private struct SearchField: View {
                 .focused($focused)
                 .onSubmit(onSubmit)
                 .onExitCommand(perform: onEscape)
+            if open && line.basketHasPreview { PreviewKeys(theme: line.theme, space: line.spacePreviews) }
             if line.isSearching && !open {
                 Text(String(format: L("%d of %d"), line.matchCount, line.totalCount))
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
@@ -255,5 +309,46 @@ private struct SearchField: View {
         }
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct BasketPhoto: View {
+    let image: CGImage
+    let title: String
+    let theme: Theme
+
+    var body: some View {
+        VStack(spacing: 7) {
+            Image(decorative: image, scale: 1).resizable().scaledToFit()
+                .clipShape(RoundedRectangle(cornerRadius: theme.basketCorner * 0.5, style: .continuous))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text(title).font(theme.font(12, bold: true)).foregroundStyle(theme.basketAccent)
+                .lineLimit(1).truncationMode(.middle)
+        }
+        .padding(10)
+        .background(BasketTray(theme: theme))
+        .overlay(RoundedRectangle(cornerRadius: theme.basketCorner, style: .continuous)
+            .strokeBorder(theme.basketAccent.opacity(0.36)))
+    }
+}
+
+struct PreviewKeys: View {
+    let theme: Theme
+    let space: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            cap(space ? L("Space") : "⌘Y")
+            Text(L("Quick Look"))
+            cap("↑↓").padding(.leading, 4)
+            Text(L("Switch files"))
+        }
+        .font(theme.font(11)).foregroundStyle(theme.basketAccent)
+        .fixedSize().allowsHitTesting(false)
+    }
+
+    private func cap(_ value: String) -> some View {
+        Text(value).font(theme.font(11, bold: true)).padding(.horizontal, 5).padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: theme == .pixel ? 0 : 4).fill(theme.basketAccent.opacity(0.12)))
     }
 }

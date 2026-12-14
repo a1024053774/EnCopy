@@ -185,6 +185,7 @@ private struct BasketRowView: View {
     let row: Line.BasketRow
     @ObservedObject var line: Line
     let picked: Bool
+    @State private var thumbnail: NSImage?
 
     var body: some View {
         let card = line.paperCard(of: row.url)
@@ -268,12 +269,20 @@ private struct BasketRowView: View {
     @ViewBuilder private func leading(_ card: Theme.Card) -> some View {
         switch card {
         case .image:
-            if let thumb = Self.thumbnail(row.url) {
-                Image(nsImage: thumb).resizable().aspectRatio(contentMode: .fill)
-                    .frame(width: 44, height: 30).clipped()
-                    .padding(3).padding(.bottom, 5)
-                    .background(Color.white)
-                    .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
+            Group {
+                if let thumbnail {
+                    Image(nsImage: thumbnail).resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    Color.secondary.opacity(0.1)
+                }
+            }
+            .frame(width: 44, height: 30).clipped()
+            .padding(3).padding(.bottom, 5).background(Color.white)
+            .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
+            .task(id: line.basketMediaRevision) {
+                let result = await BasketImages.thumbnails.load(row: row.url, file: nil)
+                guard !Task.isCancelled else { return }
+                thumbnail = result.map { NSImage(cgImage: $0.image, size: .zero) }
             }
         case .file:
             Image(nsImage: NSWorkspace.shared.icon(forFile: (realFiles(row.url).first ?? row.url).path))
@@ -289,15 +298,6 @@ private struct BasketRowView: View {
 
     private func soft(_ card: Theme.Card) -> Color {
         line.theme == .paper ? Color(red: 0.42, green: 0.40, blue: 0.36) : line.theme.soft(card)
-    }
-
-    private static let thumbs = NSCache<NSURL, NSImage>()
-
-    static func thumbnail(_ url: URL) -> NSImage? {
-        if let known = thumbs.object(forKey: url as NSURL) { return known }
-        guard let made = makeThumbnail(url, maxPixels: 120) else { return nil }
-        thumbs.setObject(made, forKey: url as NSURL)
-        return made
     }
 
     static func time(_ date: Date) -> String {
@@ -535,5 +535,34 @@ private struct StackFileRow: View {
             }
         }
         .padding(.leading, 74).padding(.trailing, 14).padding(.vertical, 2)
+    }
+}
+
+actor BasketImages {
+    static let shared = BasketImages(maxPixels: 640, count: 8)
+    static let thumbnails = BasketImages(maxPixels: 120, count: 80)
+    private let maxPixels: Int
+    private let cache = NSCache<NSString, CGImage>()
+
+    private init(maxPixels: Int, count: Int) {
+        self.maxPixels = maxPixels
+        cache.countLimit = count
+        cache.totalCostLimit = 12 * 1024 * 1024
+    }
+
+    func load(row: URL, file: URL?) -> (image: CGImage, name: String)? {
+        guard !Task.isCancelled else { return nil }
+        let target = file ?? (isFileList(row) ? FileList.paths(row).first { FileManager.default.fileExists(atPath: $0.path) } : row)
+        guard let url = target, !isFile(url), !isRecording(url) || self === Self.thumbnails,
+              let attr = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let date = attr[.modificationDate] as? Date, let size = attr[.size] as? NSNumber else { return nil }
+        let key = "\(date.timeIntervalSince1970):\(size):\(url.path)" as NSString
+        if let image = cache.object(forKey: key) { return (image, url.lastPathComponent) }
+        guard !Task.isCancelled else { return nil }
+        let decoded = isRecording(url) ? recordingThumbnail(url, maxPixels: maxPixels)
+                                       : imageThumbnail(url, maxPixels: maxPixels, decode: true)
+        guard let image = decoded else { return nil }
+        cache.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
+        return (image, url.lastPathComponent)
     }
 }

@@ -156,7 +156,7 @@ final class Line: ObservableObject {
 
     /// What is typed in the search field under the line.
     @Published var query = "" {
-        didSet { lastKeyAt = Date(); if isSearching { dropTrail() }; recomputeSearch() }
+        didSet { pickedAfterTyping = false; lastKeyAt = Date(); if isSearching { dropTrail() }; recomputeSearch() }
     }
 
     /// When a key last acted on the line: typing, picking, Tab, ↓. The
@@ -248,6 +248,8 @@ final class Line: ObservableObject {
     @Published private(set) var basketOpen = false
     /// What the list shows: the whole basket, narrowed by what is typed and
     /// by Tab, newest first, in groups.
+    // A refresh can change the bytes of an existing row without moving the pick.
+    @Published private(set) var basketMediaRevision = 0
     @Published private(set) var basketGroups: [BasketGroup] = []
     /// The row the arrows rest on while the list is open.
     @Published private(set) var basketPick: URL?
@@ -310,8 +312,8 @@ final class Line: ObservableObject {
     }
 
     /// ⌘Y while summoned: Quick Look on the list's pick or the line's.
-    func quickLookPick() {
-        if basketOpen { quickLookBasketPick() } else if let id = picked?.id { quickLook(id) }
+    func quickLookPick(on screen: NSScreen? = nil) {
+        if basketOpen { quickLookBasketPick(on: screen) } else if let id = picked?.id { quickLook(id) }
     }
 
     func openBasket() {
@@ -340,6 +342,7 @@ final class Line: ObservableObject {
     }
 
     private func dismissBasket() {
+        pickedAfterTyping = false
         basketOpen = false
         basketFill = nil
         basketLoad = .ready
@@ -500,6 +503,7 @@ final class Line: ObservableObject {
         // If the first slice found nothing, publish the first real hit as
         // soon as it appears. Do not repeatedly diff the whole growing list.
         if done || (!refreshing && (first || (before == 0 && fill.visible > 0))) {
+            if refreshing { basketMediaRevision &+= 1 }
             basketGroups = fill.groups
             if !basketGroups.contains(where: { group in group.rows.contains { $0.url == basketPick } }) {
                 basketPick = basketGroups.first?.rows.first?.url
@@ -551,6 +555,7 @@ final class Line: ObservableObject {
     /// for ↑ on the top row: the list closes and the line has the keys again.
     @discardableResult
     func moveBasketPick(_ step: Int) -> Bool {
+        pickedAfterTyping = true
         lastKeyAt = Date()
         // In an open stack the arrows go through its files first (T-050).
         if let stack = basketExpanded, basketPick == stack, let files = stackFiles(stack) {
@@ -664,6 +669,7 @@ final class Line: ObservableObject {
     /// A click on a file in an open stack picks it.
     func pickBasketFile(_ file: URL, in stack: URL) {
         guard stackFiles(stack)?.contains(file) == true else { return }
+        pickedAfterTyping = true
         basketPick = stack
         basketExpanded = stack
         basketSubPick = file
@@ -680,13 +686,15 @@ final class Line: ObservableObject {
 
     /// A click on a row picks it.
     func pickBasket(_ url: URL) {
-        guard basketRows.contains(where: { $0.url == url }) else { return }
+        guard basketGroups.contains(where: { $0.rows.contains { $0.url == url } }) else { return }
+        pickedAfterTyping = true
         basketPick = url
         basketSubPick = nil
     }
 
     /// ← and → in the list: the first row of the group before or after.
     func jumpBasketGroup(_ step: Int) {
+        pickedAfterTyping = true
         lastKeyAt = Date()
         basketSubPick = nil
         let groups = basketGroups
@@ -725,14 +733,64 @@ final class Line: ObservableObject {
         return card.id
     }
 
-    /// Quick Look on the list's pick, the rest of the list a key press away.
-    func quickLookBasketPick() {
-        let rows = basketRows
-        guard let index = rows.firstIndex(where: { $0.url == basketPick }) else { return }
-        // A list of files shows the files themselves (T-049).
-        let shown = { (url: URL) in realFiles(url).isEmpty ? [url] : realFiles(url) }
-        let before = rows.prefix(index).reduce(0) { $0 + shown($1.url).count }
-        QuickLook.shared.show(rows.flatMap { shown($0.url) }, at: before)
+    // A match selected automatically while typing must not eat the next word.
+    private var pickedAfterTyping = false
+    var basketHasPreview: Bool { basketOpen && basketPick.map { !isText($0) } == true }
+    var spacePreviews: Bool { basketHasPreview && (query.isEmpty || pickedAfterTyping) }
+
+    /// Resolve only the selected row, never the whole history. A .files list
+    /// belongs to EnCopy and must never be handed to Quick Look as a document.
+    func basketPreviewURL(step: Int = 0, filesOnly: Bool = true) -> URL? {
+        guard basketOpen, let pick = basketPick else { return nil }
+        func present(_ file: URL) -> Bool { FileManager.default.fileExists(atPath: file.path) }
+        let stack = isFileList(pick) ? FileList.paths(pick) : [pick]
+        let current = basketSubPick ?? stack.first(where: present)
+        if step == 0 {
+            guard let current, !filesOnly || !isText(pick), present(current) else { return nil }
+            return current
+        }
+        func next(in files: [URL], from index: Int, row: URL) -> URL? {
+            var i = index
+            while files.indices.contains(i) {
+                let url = files[i]
+                if present(url) {
+                    let expand = files.count > 1 && stackFiles(row) != nil
+                    basketPick = row
+                    basketExpanded = expand ? row : nil
+                    basketSubPick = expand ? url : nil
+                    lastKeyAt = Date()
+                    return url
+                }
+                i += step
+            }
+            return nil
+        }
+        if let current, let index = stack.firstIndex(of: current),
+           let target = next(in: stack, from: index + step, row: pick) { return target }
+        guard var group = basketGroups.firstIndex(where: { $0.rows.contains { $0.url == pick } }),
+              var row = basketGroups[group].rows.firstIndex(where: { $0.url == pick }) else { return nil }
+        row += step
+        while basketGroups.indices.contains(group) {
+            let rows = basketGroups[group].rows
+            while rows.indices.contains(row) {
+                let url = rows[row].url
+                if !filesOnly || !isText(url) {
+                    let files = isFileList(url) ? FileList.paths(url) : [url]
+                    if let target = next(in: files, from: step > 0 ? 0 : files.count - 1, row: url) { return target }
+                }
+                row += step
+            }
+            group += step
+            if basketGroups.indices.contains(group) { row = step > 0 ? 0 : basketGroups[group].rows.count - 1 }
+        }
+        return nil
+    }
+
+    func quickLookBasketPick(on screen: NSScreen? = nil) {
+        guard let url = basketPreviewURL(filesOnly: false) else { return }
+        QuickLook.shared.show([url], at: 0, screen: screen) { [weak self] step, vertical in
+            self?.basketPreviewURL(step: step, filesOnly: vertical)
+        }
     }
 
     /// What kind of thing an item is, for Tab while summoned.
@@ -2454,26 +2512,33 @@ let selfCopyType = NSPasteboard.PasteboardType("app.encopy.SelfCopy")
 /// The default size covers a card at twice its size in points, as on a
 /// Retina screen, and no more: every photo on the line keeps one in memory.
 func makeThumbnail(_ url: URL, maxPixels: Int = Int(320 * Layout.size.scale), full: Bool = false) -> NSImage? {
-    if isRecording(url) { return firstFrame(url, maxPixels: maxPixels) }
+    if isRecording(url) {
+        guard let frame = recordingThumbnail(url, maxPixels: maxPixels) else { return nil }
+        return NSImage(cgImage: frame, size: NSSize(width: frame.width, height: frame.height))
+    }
     if isText(url) { return MainActor.assumeIsolated { noteCard(url, maxPixels: maxPixels, full: full) } }
     if isFile(url) { return MainActor.assumeIsolated { fileCard(url, maxPixels: maxPixels) } }
+    guard let cg = imageThumbnail(url, maxPixels: maxPixels) else { return nil }
+    return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+}
+
+func imageThumbnail(_ url: URL, maxPixels: Int, decode: Bool = false) -> CGImage? {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
     let options: [CFString: Any] = [
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceCreateThumbnailWithTransform: true,
         kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+        kCGImageSourceShouldCacheImmediately: decode,
     ]
-    guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-    return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
 }
 
 /// A recording shows its first frame.
-private func firstFrame(_ url: URL, maxPixels: Int) -> NSImage? {
+func recordingThumbnail(_ url: URL, maxPixels: Int) -> CGImage? {
     let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
     generator.appliesPreferredTrackTransform = true
     generator.maximumSize = CGSize(width: maxPixels, height: maxPixels)
-    guard let cg = try? generator.copyCGImage(at: .zero, actualTime: nil) else { return nil }
-    return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    return try? generator.copyCGImage(at: .zero, actualTime: nil)
 }
 
 /// A copied file on the line: a manila folder with the file's icon, its name
